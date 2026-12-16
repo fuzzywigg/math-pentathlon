@@ -98,9 +98,6 @@
     "source-map-js": "1.2.2",
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.10"
-    },
-    "glob": {
-      "minimatch": "^11.0.10"
     }
   },
   "dependencies": {
