@@ -5,7 +5,12 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { tokenize, parse, evaluateNode, evaluate } from '../../src/core/expressions/evaluator';
+import {
+  tokenize,
+  parse,
+  evaluateNode,
+  evaluate,
+} from '../../src/core/expressions/evaluator';
 
 function ev(expr: string): number {
   const result = evaluate(expr);
@@ -23,7 +28,7 @@ describe('Wave 30 expr-parse — precedence matrix', () => {
     ['10-2*3', 4],
     ['10/2*5', 25],
     ['10-6/2', 7],
-    ['2^3^2', 64], // left-associative powers in this parser
+    ['2^3^2', 512], // right-associative powers
     ['8/2/2', 2],
   ];
 

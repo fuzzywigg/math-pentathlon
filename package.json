@@ -96,7 +96,12 @@
   "overrides": {
     "js-yaml": "4.3.2",
     "source-map-js": "1.2.2",
+    "parse5": "^8.1.1",
+    "glob": "^14.0.7",
     "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
+    },
+    "glob@14": {
       "minimatch": "^11.0.10"
     }
   },

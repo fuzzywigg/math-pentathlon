@@ -45,6 +45,7 @@ function isComputerTurnPending(controller: SDGameController): boolean {
     controller.isAI &&
     controller.aiPlayer !== null &&
     controller.aiPlayer === controller.state.currentPlayer &&
+    controller.state.phase !== 'gameOver' &&
     !controller.state.winner
   );
 }
@@ -98,6 +99,10 @@ export function initGame(
   difficulty: AIDifficulty = 'medium'
 ): SDGameController {
   injectSDStyles();
+  // Replacement mounts reuse the same container; drop the previous AI timer
+  // so a stale callback cannot repaint the abandoned game.
+  aiGeneration += 1;
+  clearAiTimer();
   activeContainer = container;
 
   const controller: SDGameController = {
@@ -153,8 +158,10 @@ function updateUI(controller: SDGameController): void {
   status.className = `sd-status ${state.currentPlayer}`;
   markStatusLive(status);
 
-  if (state.winner) {
+  if (state.phase === 'gameOver' && state.winner) {
     status.textContent = `${seatIcon(state.winner)} ${getPlayerName(state.winner)} wins!`;
+  } else if (state.phase === 'gameOver') {
+    status.textContent = "It's a Draw!";
   } else if (computerTurn) {
     status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} (computer) is thinking…`;
   } else if (state.phase === 'rolling') {
@@ -171,11 +178,16 @@ function updateUI(controller: SDGameController): void {
 
   gameArea.appendChild(status);
 
-  // Winner banner
+  // Winner / draw banner — terminal phase is independent of a non-null winner
   if (state.winner) {
     const banner = document.createElement('div');
     banner.className = 'sd-winner-banner game-winner-banner';
     banner.textContent = `${seatIcon(state.winner)} ${getPlayerName(state.winner)} Wins! 🎉`;
+    gameArea.appendChild(banner);
+  } else if (state.phase === 'gameOver') {
+    const banner = document.createElement('div');
+    banner.className = 'sd-winner-banner game-winner-banner';
+    banner.textContent = "It's a Draw!";
     gameArea.appendChild(banner);
   }
 
@@ -353,7 +365,7 @@ function handlePass(controller: SDGameController): void {
 function makeAIMove(controller: SDGameController): void {
   const { state, aiPlayer, aiDifficulty } = controller;
 
-  if (state.winner || !aiPlayer) {
+  if (state.phase === 'gameOver' || state.winner || !aiPlayer) {
     return;
   }
 
