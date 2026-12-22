@@ -5,15 +5,20 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { evaluate, tokenize, parse, evaluateNode } from '../../src/core/expressions/evaluator';
+import {
+  evaluate,
+  tokenize,
+  parse,
+  evaluateNode,
+} from '../../src/core/expressions/evaluator';
 
 describe('Wave 31 expr-power — associativity table', () => {
   it.each([
-    ['2^2^2', 16], // (2^2)^2
-    ['2^3^2', 64],
+    ['2^2^2', 16], // 2^(2^2)
+    ['2^3^2', 512],
     ['3^2^2', 81],
-    ['2^2^3', 64],
-  ] as const)('%s → %d (left-assoc)', (src, expected) => {
+    ['2^2^3', 256],
+  ] as const)('%s → %d (right-assoc)', (src, expected) => {
     expect(evaluate(src)).toEqual({ success: true, value: expected });
   });
 

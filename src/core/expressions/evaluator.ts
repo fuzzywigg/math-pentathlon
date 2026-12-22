@@ -164,15 +164,16 @@ export function parse(tokens: ExpressionToken[]): ExpressionNode {
   }
 
   function parsePower(): ExpressionNode {
-    let left = parseUnary();
+    const left = parseUnary();
 
-    while (
+    // Exponentiation is right-associative: 2^3^2 === 2^(3^2) === 512.
+    if (
       peek()?.type === 'operator' &&
       (peek() as { value: Operator }).value === '^'
     ) {
       consume();
-      const right = parseUnary();
-      left = { type: 'binary', operator: '^', left, right };
+      const right = parsePower();
+      return { type: 'binary', operator: '^', left, right };
     }
 
     return left;

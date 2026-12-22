@@ -43,6 +43,17 @@ function syncOpponentChrome(isAI: boolean): void {
   applyGameModeChrome(root, isAI ? 'human-vs-ai' : 'human-vs-human');
 }
 
+/** True while it is the computer's seat (including the think pause). */
+function isComputerTurnPending(controller: FabGameController): boolean {
+  return (
+    controller.isAI &&
+    controller.aiPlayer !== null &&
+    controller.aiPlayer === controller.state.currentPlayer &&
+    controller.state.phase !== 'gameOver' &&
+    !controller.state.winner
+  );
+}
+
 // =============================================================================
 // Game Controller
 // =============================================================================
@@ -92,6 +103,10 @@ export function initGame(
   difficulty: AIDifficulty = 'medium'
 ): FabGameController {
   injectFabStyles();
+  // Replacement mounts reuse the same container; drop the previous AI timer
+  // and worker so a stale callback cannot repaint the abandoned game.
+  aiGeneration += 1;
+  clearAiTimer();
   activeContainer = container;
   disposeFabAiWorker();
 
@@ -136,6 +151,8 @@ function updateUI(controller: FabGameController): void {
   }
 
   const { container, state } = controller;
+  const computerTurn = isComputerTurnPending(controller);
+  const inputOpts = { allowInput: !computerTurn };
   container.innerHTML = '';
 
   // Main game area
@@ -149,6 +166,8 @@ function updateUI(controller: FabGameController): void {
 
   if (state.winner) {
     status.textContent = `${seatIcon(state.winner)} ${getPlayerName(state.winner)} wins!`;
+  } else if (computerTurn) {
+    status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} (computer) is thinking…`;
   } else if (state.phase === 'selectingBar1') {
     status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)}'s turn - Select first fraction bar`;
   } else if (state.phase === 'selectingBar2') {
@@ -182,17 +201,25 @@ function updateUI(controller: FabGameController): void {
 
   // Fraction bar pool
   leftColumn.appendChild(
-    renderFractionBarPool(state, (barId) => {
-      handleBarClick(controller, barId);
-    })
+    renderFractionBarPool(
+      state,
+      (barId) => {
+        handleBarClick(controller, barId);
+      },
+      inputOpts
+    )
   );
 
   // Operation selector (when two bars selected)
   if (state.selectedBar1 && state.selectedBar2) {
     leftColumn.appendChild(
-      renderOperationSelector(state, (op) => {
-        handleOperationSelect(controller, op);
-      })
+      renderOperationSelector(
+        state,
+        (op) => {
+          handleOperationSelect(controller, op);
+        },
+        inputOpts
+      )
     );
   }
 
@@ -203,9 +230,13 @@ function updateUI(controller: FabGameController): void {
   rightColumn.className = 'fab-right-column';
 
   rightColumn.appendChild(
-    renderAnswerBoard(state, (answerId) => {
-      handleAnswerClick(controller, answerId);
-    })
+    renderAnswerBoard(
+      state,
+      (answerId) => {
+        handleAnswerClick(controller, answerId);
+      },
+      inputOpts
+    )
   );
 
   if (state.moveHistory.length > 0) {
@@ -219,22 +250,28 @@ function updateUI(controller: FabGameController): void {
   const controls = document.createElement('div');
   controls.className = 'fab-controls';
 
-  if (state.selectedBar1 || state.selectedBar2) {
+  if ((state.selectedBar1 || state.selectedBar2) && !computerTurn) {
     const clearBtn = document.createElement('button');
     clearBtn.className = 'fab-btn fab-btn-secondary';
     clearBtn.textContent = 'Clear Selection';
     clearBtn.addEventListener('click', () => {
+      if (isComputerTurnPending(controller)) {
+        return;
+      }
       controller.state = clearSelection(state);
       controller.update();
     });
     controls.appendChild(clearBtn);
   }
 
-  if (!hasAnyValidMove(state) && !state.winner) {
+  if (!hasAnyValidMove(state) && !state.winner && !computerTurn) {
     const passBtn = document.createElement('button');
     passBtn.className = 'fab-btn fab-btn-secondary';
     passBtn.textContent = 'Pass Turn';
     passBtn.addEventListener('click', () => {
+      if (isComputerTurnPending(controller)) {
+        return;
+      }
       controller.state = passTurn(state);
       controller.update();
     });
@@ -263,11 +300,7 @@ function updateUI(controller: FabGameController): void {
   }
 
   // AI turn
-  if (
-    controller.isAI &&
-    controller.aiPlayer === state.currentPlayer &&
-    !state.winner
-  ) {
+  if (computerTurn) {
     scheduleAI(() => {
       makeAIMove(controller);
     }, 800);
@@ -278,6 +311,9 @@ function updateUI(controller: FabGameController): void {
  * Handle bar click
  */
 function handleBarClick(controller: FabGameController, barId: string): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   const { state } = controller;
 
   if (state.phase === 'selectingBar1') {
@@ -296,6 +332,9 @@ function handleOperationSelect(
   controller: FabGameController,
   operation: FractionOperation
 ): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   controller.state = selectOperation(controller.state, operation);
   controller.update();
 }
@@ -307,6 +346,10 @@ function handleAnswerClick(
   controller: FabGameController,
   answerId: string
 ): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
+
   if (controller.state.phase !== 'confirmingMove') {
     return;
   }
@@ -326,7 +369,7 @@ function handleAnswerClick(
 function makeAIMove(controller: FabGameController): void {
   const { state, aiPlayer, aiDifficulty } = controller;
 
-  if (state.winner || !aiPlayer) {
+  if (state.phase === 'gameOver' || state.winner || !aiPlayer) {
     return;
   }
 

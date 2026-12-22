@@ -5,7 +5,11 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { tokenize, parse, evaluateNode } from '../../src/core/expressions/evaluator';
+import {
+  tokenize,
+  parse,
+  evaluateNode,
+} from '../../src/core/expressions/evaluator';
 
 function evalExpr(src: string): number {
   return evaluateNode(parse(tokenize(src)));
@@ -38,9 +42,9 @@ describe('Wave 31 expr-parse — parentheses override', () => {
 });
 
 describe('Wave 31 expr-parse — power chains', () => {
-  it('parses left-associative power chains via successive binary ^', () => {
-    // 2^3^2 → (2^3)^2 = 64 with this parser (left-associative loop)
-    expect(evalExpr('2^3^2')).toBe(64);
+  it('parses right-associative power chains', () => {
+    // 2^3^2 → 2^(3^2) = 512
+    expect(evalExpr('2^3^2')).toBe(512);
     expect(evalExpr('2^3')).toBe(8);
     expect(evalExpr('4^0.5')).toBe(2);
   });
