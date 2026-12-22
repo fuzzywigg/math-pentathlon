@@ -26,10 +26,9 @@ describe('Wave 35 expr-power — zero and one', () => {
   });
 });
 
-describe('Wave 35 expr-power — right-ish chaining via unary right', () => {
-  it('2^3^2 parses as successive power (left-assoc in this parser)', () => {
-    // parsePower loops left = left ^ right with parseUnary right → ((2^3)^2)=64
-    expect(evaluate('2^3^2')).toEqual({ success: true, value: 64 });
+describe('Wave 35 expr-power — right-associative chaining', () => {
+  it('2^3^2 parses as 2^(3^2)', () => {
+    expect(evaluate('2^3^2')).toEqual({ success: true, value: 512 });
   });
 
   it('2^(3^2) forces 512', () => {

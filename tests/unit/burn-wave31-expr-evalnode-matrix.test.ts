@@ -5,7 +5,11 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { evaluateNode, parse, tokenize } from '../../src/core/expressions/evaluator';
+import {
+  evaluateNode,
+  parse,
+  tokenize,
+} from '../../src/core/expressions/evaluator';
 import type { ExpressionNode } from '../../src/core/expressions/types';
 
 describe('Wave 31 expr-evalnode — literal / variable / unary', () => {
@@ -69,7 +73,7 @@ describe('Wave 31 expr-evalnode — parsed trees', () => {
       expect(typeof value).toBe('number');
       expect(Number.isFinite(value)).toBe(true);
     }
-    expect(evaluateNode(parse(tokenize('2^3^2')))).toBe(64);
+    expect(evaluateNode(parse(tokenize('2^3^2')))).toBe(512);
     expect(evaluateNode(parse(tokenize('-((1+2)*3)')))).toBe(-9);
   });
 });
