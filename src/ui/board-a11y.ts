@@ -16,7 +16,7 @@ function isBoardFocusable(el: EventTarget | null): el is BoardFocusable {
 
 function focusBoardEl(el: Element): void {
   if (isBoardFocusable(el)) {
-    el.focus();
+    el.focus({ preventScroll: true });
   }
 }
 

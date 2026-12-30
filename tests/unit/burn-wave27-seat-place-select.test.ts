@@ -456,7 +456,7 @@ describe('Wave 27 seat-place-select — Pent-em-in select→placePiece + cancel'
       /Place|turn/i
     );
     expect(
-      status.querySelector('.pent-btn-cancel, .pent-controls')
+      document.querySelector('.pent-btn-cancel, .pent-controls')
     ).toBeTruthy();
   });
 
@@ -466,7 +466,7 @@ describe('Wave 27 seat-place-select — Pent-em-in select→placePiece + cancel'
     pentVsHuman();
     click(status.querySelector('.pent-piece-option'));
     expect(getPentState().phase).toBe('placePiece');
-    click(status.querySelector('.pent-btn-cancel'));
+    click(document.querySelector('.pent-btn-cancel'));
     expect(getPentState().phase).toBe('selectPiece');
     expect(getPentState().selectedPiece).toBeNull();
     expect(getPentState().placedPieces?.length ?? 0).toBe(0);

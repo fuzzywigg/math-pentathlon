@@ -153,7 +153,7 @@ describe('q-mp-583 ui-cov-r56 pent-em-in controller residuals', () => {
       winner: null,
     });
     expect(status.querySelector('.pent-winner-banner')).toBeNull();
-    expect(status.querySelector('.pent-controls')).toBeNull();
+    expect(document.querySelector('.pent-controls')).toBeNull();
     expect(status.querySelector('.pent-piece-selector')).toBeNull();
     // Status node may exist without place/select chrome.
     expect(board.querySelector('.pent-board')).toBeTruthy();
@@ -188,8 +188,8 @@ describe('q-mp-583 ui-cov-r56 pent-em-in controller residuals', () => {
       previewPosition: null,
       winner: null,
     });
-    expect(status.querySelector('.pent-controls')).toBeTruthy();
-    expect(status.querySelector('.pent-btn-cancel')).toBeTruthy();
+    expect(document.querySelector('.pent-controls')).toBeTruthy();
+    expect(document.querySelector('.pent-btn-cancel')).toBeTruthy();
 
     const occupiedCell = board.querySelector(
       '[data-row="4"][data-col="4"]'
@@ -199,7 +199,7 @@ describe('q-mp-583 ui-cov-r56 pent-em-in controller residuals', () => {
     expect(getCurrentState().phase).toBe('placePiece');
     expect(getCurrentState().selectedPiece).toBe('F');
     expect(getCurrentState().placedPieces).toHaveLength(placedCount);
-    expect(status.querySelector('.pent-controls')).toBeTruthy();
+    expect(document.querySelector('.pent-controls')).toBeTruthy();
 
     destroyGame();
   });

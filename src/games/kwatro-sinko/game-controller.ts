@@ -293,10 +293,8 @@ function updateUI(controller: KwaGameController): void {
 
   mainLayout.appendChild(board);
 
-  // Move history
-  if (state.moveHistory.length > 0) {
-    mainLayout.appendChild(renderMoveHistory(state));
-  }
+  // Always reserve the history column so the first move cannot shove the board.
+  mainLayout.appendChild(renderMoveHistory(state));
 
   gameArea.appendChild(mainLayout);
 
