@@ -171,6 +171,12 @@ function renderStatusAndControls(): void {
     banner.className = 'pent-winner-banner';
     banner.textContent = `${getPlayerName(gameState.winner)} wins! 🎉`;
     statusContainer.appendChild(banner);
+    clearControlsSlot();
+    return;
+  }
+
+  if (gameState.phase === 'gameOver') {
+    clearControlsSlot();
     return;
   }
 
@@ -189,26 +195,39 @@ function renderStatusAndControls(): void {
   }
   statusContainer.appendChild(status);
 
-  // Piece selector (in select phase) — disabled chrome during computer seat
-  if (gameState.phase === 'selectPiece') {
-    const selector = renderPieceSelector(gameState, handlePieceSelect, {
-      allowInput: !computerTurn,
-    });
-    statusContainer.appendChild(selector);
-  }
+  // Keep the piece tray mounted in every phase so swapping to rotate/flip
+  // chrome cannot shrink the status block and shove the board.
+  const selector = renderPieceSelector(gameState, handlePieceSelect, {
+    allowInput: !computerTurn && gameState.phase === 'selectPiece',
+  });
+  statusContainer.appendChild(selector);
 
-  // Controls (in place phase) — hide while computer thinks
+  // Pieces remaining count
+  const pieces = getPlayerPieces(gameState, gameState.currentPlayer);
+  const countInfo = document.createElement('div');
+  countInfo.className = 'pent-instructions';
+  countInfo.textContent = `Pieces remaining: ${pieces.available.length}`;
+  statusContainer.appendChild(countInfo);
+
+  // Rotate/flip chrome sits under the board so reserving its height cannot
+  // shove the 3D canvas below the phone fold, and so #board stays a square host.
+  const slot = ensureControlsSlot();
+  if (!slot) {
+    return;
+  }
+  slot.innerHTML = '';
+  const controls = document.createElement('div');
+  controls.className = 'pent-controls';
+  const instructions = document.createElement('div');
+  instructions.className = 'pent-instructions pent-place-instructions';
+
   if (
     !computerTurn &&
     gameState.phase === 'placePiece' &&
     gameState.selectedPiece
   ) {
-    const controls = document.createElement('div');
-    controls.className = 'pent-controls';
-
     const shape = getPentominoShape(gameState.selectedPiece);
 
-    // Rotate button
     if (shape?.canRotate) {
       const rotateBtn = document.createElement('button');
       rotateBtn.className = 'pent-btn pent-btn-rotate';
@@ -217,7 +236,6 @@ function renderStatusAndControls(): void {
       controls.appendChild(rotateBtn);
     }
 
-    // Flip button
     if (shape?.canFlip) {
       const flipBtn = document.createElement('button');
       flipBtn.className = 'pent-btn pent-btn-flip';
@@ -226,29 +244,42 @@ function renderStatusAndControls(): void {
       controls.appendChild(flipBtn);
     }
 
-    // Cancel button
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'pent-btn pent-btn-cancel';
     cancelBtn.textContent = 'Cancel';
     cancelBtn.addEventListener('click', handleCancel);
     controls.appendChild(cancelBtn);
 
-    statusContainer.appendChild(controls);
-
-    // Instructions
-    const instructions = document.createElement('div');
-    instructions.className = 'pent-instructions';
     instructions.textContent =
       'Click on the board to place your piece. The preview shows where it will go.';
-    statusContainer.appendChild(instructions);
+  } else {
+    controls.setAttribute('aria-hidden', 'true');
+    instructions.setAttribute('aria-hidden', 'true');
   }
+  slot.appendChild(controls);
+  slot.appendChild(instructions);
+}
 
-  // Pieces remaining count
-  const pieces = getPlayerPieces(gameState, gameState.currentPlayer);
-  const countInfo = document.createElement('div');
-  countInfo.className = 'pent-instructions';
-  countInfo.textContent = `Pieces remaining: ${pieces.available.length}`;
-  statusContainer.appendChild(countInfo);
+function ensureControlsSlot(): HTMLElement | null {
+  if (!boardContainer?.parentElement) {
+    return null;
+  }
+  const parent = boardContainer.parentElement;
+  let slot = parent.querySelector(
+    ':scope > .pent-controls-slot'
+  ) as HTMLElement | null;
+  if (!slot) {
+    slot = document.createElement('div');
+    slot.className = 'pent-controls-slot';
+    boardContainer.after(slot);
+  }
+  return slot;
+}
+
+function clearControlsSlot(): void {
+  boardContainer?.parentElement
+    ?.querySelector(':scope > .pent-controls-slot')
+    ?.remove();
 }
 
 // =============================================================================
@@ -427,6 +458,7 @@ export function destroyGame(): void {
     );
   }
   unmountBoard3d();
+  clearControlsSlot();
   boardContainer = null;
   statusContainer = null;
 }

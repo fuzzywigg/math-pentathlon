@@ -347,6 +347,89 @@
 }
 
 /*
+ * Turn / seat copy sits above the board. Blue vs Red (and longer names)
+ * wrap to different line counts, which used to shove the board on every
+ * rotation. Reserve three lines so the play surface stays still.
+ */
+.status-turn,
+.qg-status,
+.juggle-status,
+.fiar-status,
+.sd-status,
+.contig-status,
+.kwa-status,
+.ramrod-status,
+.par55-status,
+.stars-status,
+.fab-status,
+.pg-status,
+.pent-status,
+.remainder-status,
+.frac-status,
+.pinball-status {
+  /* 3lh alone is border-box and can still be shorter than two wrapped
+     lines plus padding. Add padding so wrap cannot grow the block. */
+  min-height: calc(3lh + 2.5rem);
+  box-sizing: border-box;
+}
+
+/*
+ * Hands / banks above the board wrap to a second row as pieces change
+ * or the active seat swaps. Reserve two rows so the board does not jump.
+ */
+.ramrod-player-rods,
+.par55-hand,
+.sd-hand,
+.stars-hand,
+.pent-piece-selector {
+  min-height: 8.5rem;
+  box-sizing: border-box;
+}
+
+.juggle-dice-area {
+  min-height: 10rem;
+  box-sizing: border-box;
+}
+
+.juggle-shape-selector,
+.juggle-shape-controls,
+.juggle-phase-slot {
+  min-height: 11rem;
+  box-sizing: border-box;
+}
+
+.pent-controls-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: calc(2.5rem + 2lh + 0.5rem);
+  box-sizing: border-box;
+}
+
+.pent-controls {
+  min-height: 2.5rem;
+}
+
+/* Two wrapped lines is enough for long seat names; 3lh shoved the 3D
+   canvas below the phone fold. 16px covers the status padding. */
+.pent-status {
+  min-height: calc(2lh + 16px);
+}
+
+/* Place-phase help wraps to two lines on a phone. Reserve that slot
+   even while the copy is empty so selecting a piece cannot nudge the board. */
+.pent-place-instructions {
+  min-height: 2lh;
+}
+
+.kwa-history {
+  min-width: 7.5rem;
+  box-sizing: border-box;
+}
+
+/*
  * Shared winner banner recipe — solid soft box + opaque contrasting text.
  * Do NOT use background-clip:text here; pairing it with background-color
  * makes the label transparent / look masked (Hex-a-Gone regression).
@@ -1312,6 +1395,9 @@ svg [role='gridcell']:focus-visible {
 
   .history-content {
     width: 100%;
+    /* Keep a reserved slot so the first moves cannot grow the panel
+       and shove the board on every turn. Extra entries scroll inside. */
+    height: 120px;
     max-height: 120px;
   }
 
@@ -3175,7 +3261,11 @@ html[data-reduced-motion='true'] .star-track-chain-btn:hover:not(:disabled) {
 .sd-dice-area {
   display: flex;
   justify-content: center;
+  align-items: center;
   padding: 1rem;
+  /* Roll button vs dice faces must occupy the same slot. */
+  min-height: calc(50px + 2rem);
+  box-sizing: border-box;
 }
 
 /* In-board actions share chrome tokens with .button-row (not accent orange) */
@@ -3339,7 +3429,10 @@ html[data-reduced-motion='true'] .star-track-chain-btn:hover:not(:disabled) {
 .contig-dice-area {
   display: flex;
   justify-content: center;
+  align-items: center;
   padding: 1rem;
+  min-height: calc(50px + 2rem);
+  box-sizing: border-box;
 }
 
 .contig-roll-btn {
