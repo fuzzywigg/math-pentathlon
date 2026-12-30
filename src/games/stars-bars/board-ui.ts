@@ -209,6 +209,15 @@ export function injectStarsStyles(): void {
       gap: 8px;
     }
 
+    /* Phone / short desktop: wrap the hand so the board stays on screen. */
+    @media (max-width: 700px), (max-height: 820px) {
+      .stars-hand {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+    }
+
     .stars-card {
       width: 60px;
       height: 60px;
