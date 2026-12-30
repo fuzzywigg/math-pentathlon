@@ -89,13 +89,16 @@
     "rollup-plugin-visualizer": "^6.0.11",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.71.1",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^4.1.11"
   },
   "overrides": {
     "js-yaml": "4.3.2",
-    "source-map-js": "1.2.2"
+    "source-map-js": "1.2.2",
+    "parse5": "8.1.1",
+    "ws": "8.23.4",
+    "cross-spawn": "7.1.2"
   },
   "dependencies": {
     "three": "^0.186.1"
