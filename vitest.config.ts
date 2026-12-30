@@ -117,6 +117,7 @@ const nodePureFiles = [
   'tests/unit/state-roundtrip-fuzz-queens-a*.test.ts',
   'tests/unit/state-roundtrip-fuzz-queens-b.test.ts',
   'tests/unit/state-roundtrip-fuzz-games.test.ts',
+  'tests/unit/state-reducer-illegal-fuzz.test.ts',
   // q-mp-1351: registry + heavy/mid/light game-group shards — unit-node.
   'tests/unit/engine-property-invariants*.test.ts',
   'tests/unit/ai-worker-parity-fab.test.ts',
