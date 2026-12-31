@@ -322,6 +322,10 @@ export function renderPieceSelector(
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', String(Math.max(svgWidth, 50)));
     svg.setAttribute('height', String(Math.max(svgHeight, 50)));
+    svg.setAttribute(
+      'viewBox',
+      ['0', '0', Math.max(svgWidth, 50), Math.max(svgHeight, 50)].join(' ')
+    );
 
     for (const cell of cells) {
       const rect = document.createElementNS(
