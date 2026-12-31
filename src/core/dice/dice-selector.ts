@@ -1,10 +1,29 @@
+import { clearElement, replaceWithSafeHtml, safeHtml } from '../dom-security';
 // Dice Selector - UI for selecting and combining dice results
 
-import { DiceConfig, DieRoll, RollResult, DiceSet, COMMON_DICE_SETS } from './types';
-import { rollDice, toggleDieSelection, getSelectedSum, markDiceUsed, getAllPossibleSums } from './roller';
-import { renderRollResult, animateRoll, getDiceStyles } from './dice-ui';
+import {
+  type DiceConfig,
+  type DiceType,
+  type DieRoll,
+  type RollResult,
+  type DiceSet,
+  COMMON_DICE_SETS,
+} from './types';
+import {
+  rollDice,
+  toggleDiceSelection,
+  getSelectedTotal,
+  lockDice,
+  getAllPossibleSums,
+} from './roller';
+import {
+  renderRollResult,
+  animateRoll,
+  getDiceStyles,
+  type AnimateRollCancel,
+} from './dice-ui';
 
-export interface DiceSelectorOptions {
+interface DiceSelectorOptions {
   /** Dice set to use */
   diceSet?: DiceSet;
   /** Custom dice configuration */
@@ -32,11 +51,12 @@ export class DiceSelector {
   private options: Required<DiceSelectorOptions>;
   private currentResult: RollResult | null = null;
   private isRolling: boolean = false;
+  private cancelRollAnim: AnimateRollCancel | null = null;
 
   constructor(container: HTMLElement, options: DiceSelectorOptions = {}) {
     this.container = container;
     this.options = {
-      diceSet: options.diceSet || COMMON_DICE_SETS.standard,
+      diceSet: options.diceSet || COMMON_DICE_SETS.standard!,
       customDice: options.customDice || [],
       multiSelect: options.multiSelect ?? true,
       showPossibleSums: options.showPossibleSums ?? false,
@@ -61,7 +81,9 @@ export class DiceSelector {
     if (!document.getElementById(styleId)) {
       const style = document.createElement('style');
       style.id = styleId;
-      style.textContent = getDiceStyles() + `
+      style.textContent =
+        getDiceStyles() +
+        `
         .dice-selector {
           display: flex;
           flex-direction: column;
@@ -114,12 +136,12 @@ export class DiceSelector {
         }
 
         .dice-btn-success {
-          background: #4caf50;
+          background: #15803d; /* AA white-on-fill (was #4caf50 ~2.8:1) */
           color: white;
         }
 
         .dice-btn-success:hover:not(:disabled) {
-          background: #43a047;
+          background: #166534;
           transform: translateY(-2px);
         }
 
@@ -173,23 +195,38 @@ export class DiceSelector {
         }
 
         .dice-placeholder {
-          color: #999;
+          color: #64748b; /* was #999 (~2.9:1); AA ≥4.5:1 */
           font-style: italic;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .dice-btn-primary:hover:not(:disabled),
+          .dice-btn-success:hover:not(:disabled) {
+            transform: none;
+          }
+          .dice-btn {
+            transition: none !important;
+          }
+        }
+
+        html[data-reduced-motion='true'] .dice-btn-primary:hover:not(:disabled),
+        html[data-reduced-motion='true'] .dice-btn-success:hover:not(:disabled) {
+          transform: none;
         }
       `;
       document.head.appendChild(style);
     }
   }
 
-  private getDiceConfigs(): DiceConfig[] {
+  private getDiceTypes(): DiceType[] {
     if (this.options.customDice.length > 0) {
-      return this.options.customDice;
+      return this.options.customDice.map((c) => c.type);
     }
-    return this.options.diceSet.dice;
+    return this.options.diceSet.dice.map((c) => c.type);
   }
 
   private render(): void {
-    this.container.innerHTML = '';
+    clearElement(this.container);
     this.container.className = 'dice-selector';
 
     // Header
@@ -208,10 +245,14 @@ export class DiceSelector {
         dieSize: this.options.dieSize,
         showTotal: false,
         selectable: true,
-        onDieClick: (die) => this.handleDieClick(die),
+        onDieClick: (die) => {
+          this.handleDieClick(die);
+        },
       });
     } else {
-      resultArea.innerHTML = '<span class="dice-placeholder">Click Roll to begin</span>';
+      // trusted constant markup
+      resultArea.innerHTML =
+        '<span class="dice-placeholder">Click Roll to begin</span>';
     }
 
     this.container.appendChild(resultArea);
@@ -221,18 +262,24 @@ export class DiceSelector {
       const selectionInfo = document.createElement('div');
       selectionInfo.className = 'dice-selection-info';
 
-      const selectedSum = getSelectedSum(this.currentResult);
-      const selectedCount = this.currentResult.dice.filter(d => d.selected).length;
+      const selectedSum = getSelectedTotal(this.currentResult);
+      const selectedCount = this.currentResult.rolls.filter(
+        (d) => d.isSelected
+      ).length;
 
-      selectionInfo.innerHTML = `
+      replaceWithSafeHtml(
+        selectionInfo,
+        safeHtml`
         <span class="dice-selection-label">${selectedCount} dice selected</span>
         <span class="dice-selection-sum">${selectedSum}</span>
-      `;
+      `
+      );
       this.container.appendChild(selectionInfo);
 
       // Possible sums
       if (this.options.showPossibleSums) {
-        const possibleSums = getAllPossibleSums(this.currentResult);
+        const allValues = this.currentResult.rolls.map((d) => d.value);
+        const possibleSums = getAllPossibleSums(allValues);
         const sumsContainer = document.createElement('div');
         sumsContainer.className = 'possible-sums';
 
@@ -256,7 +303,9 @@ export class DiceSelector {
       rollBtn.className = 'dice-btn dice-btn-primary';
       rollBtn.textContent = this.currentResult ? 'Roll Again' : 'Roll';
       rollBtn.disabled = this.isRolling;
-      rollBtn.addEventListener('click', () => this.roll());
+      rollBtn.addEventListener('click', () => {
+        this.roll();
+      });
       controls.appendChild(rollBtn);
     }
 
@@ -264,8 +313,12 @@ export class DiceSelector {
       const confirmBtn = document.createElement('button');
       confirmBtn.className = 'dice-btn dice-btn-success';
       confirmBtn.textContent = 'Confirm';
-      confirmBtn.disabled = this.isRolling || this.currentResult.dice.filter(d => d.selected).length === 0;
-      confirmBtn.addEventListener('click', () => this.confirm());
+      confirmBtn.disabled =
+        this.isRolling ||
+        this.currentResult.rolls.filter((d) => d.isSelected).length === 0;
+      confirmBtn.addEventListener('click', () => {
+        this.confirm();
+      });
       controls.appendChild(confirmBtn);
     }
 
@@ -273,42 +326,50 @@ export class DiceSelector {
   }
 
   private handleDieClick(die: DieRoll): void {
-    if (!this.currentResult || this.isRolling || die.used) return;
+    if (!this.currentResult || this.isRolling || die.isLocked) {
+      return;
+    }
 
     if (!this.options.multiSelect) {
       // Single select mode - deselect all others first
       this.currentResult = {
         ...this.currentResult,
-        dice: this.currentResult.dice.map(d => ({
+        rolls: this.currentResult.rolls.map((d) => ({
           ...d,
-          selected: d.id === die.id ? !d.selected : false,
+          isSelected: d.id === die.id ? !d.isSelected : false,
         })),
       };
     } else {
-      this.currentResult = toggleDieSelection(this.currentResult, die.id);
+      this.currentResult = toggleDiceSelection(this.currentResult, die.id);
     }
 
     this.render();
 
-    const selectedDice = this.currentResult.dice.filter(d => d.selected);
-    const selectedSum = getSelectedSum(this.currentResult);
+    const selectedDice = this.currentResult.rolls.filter((d) => d.isSelected);
+    const selectedSum = getSelectedTotal(this.currentResult);
     this.options.onSelectionChange(selectedDice, selectedSum);
   }
 
   /** Roll the dice */
   public roll(): void {
-    if (this.isRolling) return;
+    if (this.isRolling) {
+      return;
+    }
 
     this.isRolling = true;
-    const configs = this.getDiceConfigs();
-    const result = rollDice(configs);
+    this.cancelRollAnim?.();
+    const types = this.getDiceTypes();
+    const result = rollDice({ dice: types });
 
-    const resultArea = this.container.querySelector('#dice-result-area') as HTMLElement;
+    const resultArea = this.container.querySelector(
+      '#dice-result-area'
+    ) as HTMLElement;
     if (resultArea) {
-      animateRoll(resultArea, result, {
+      this.cancelRollAnim = animateRoll(resultArea, result, {
         duration: 800,
         dieSize: this.options.dieSize,
         onComplete: () => {
+          this.cancelRollAnim = null;
           this.currentResult = result;
           this.isRolling = false;
           this.render();
@@ -320,17 +381,19 @@ export class DiceSelector {
 
   /** Confirm current selection */
   public confirm(): void {
-    if (!this.currentResult) return;
+    if (!this.currentResult) {
+      return;
+    }
 
-    const selectedDice = this.currentResult.dice.filter(d => d.selected);
-    const selectedSum = getSelectedSum(this.currentResult);
+    const selectedDice = this.currentResult.rolls.filter((d) => d.isSelected);
+    const selectedSum = getSelectedTotal(this.currentResult);
 
     if (selectedDice.length > 0) {
       this.options.onConfirm(selectedDice, selectedSum);
 
-      // Mark selected dice as used
-      const selectedIds = selectedDice.map(d => d.id);
-      this.currentResult = markDiceUsed(this.currentResult, selectedIds);
+      // Lock selected dice
+      const selectedIds = selectedDice.map((d) => d.id);
+      this.currentResult = lockDice(this.currentResult, selectedIds);
       this.render();
     }
   }
@@ -342,18 +405,24 @@ export class DiceSelector {
 
   /** Get selected dice */
   public getSelectedDice(): DieRoll[] {
-    if (!this.currentResult) return [];
-    return this.currentResult.dice.filter(d => d.selected);
+    if (!this.currentResult) {
+      return [];
+    }
+    return this.currentResult.rolls.filter((d) => d.isSelected);
   }
 
   /** Get sum of selected dice */
   public getSelectedSum(): number {
-    if (!this.currentResult) return 0;
-    return getSelectedSum(this.currentResult);
+    if (!this.currentResult) {
+      return 0;
+    }
+    return getSelectedTotal(this.currentResult);
   }
 
   /** Reset the selector */
   public reset(): void {
+    this.cancelRollAnim?.();
+    this.cancelRollAnim = null;
     this.currentResult = null;
     this.isRolling = false;
     this.render();
@@ -367,7 +436,10 @@ export class DiceSelector {
 
   /** Destroy the selector */
   public destroy(): void {
-    this.container.innerHTML = '';
+    this.cancelRollAnim?.();
+    this.cancelRollAnim = null;
+    this.isRolling = false;
+    clearElement(this.container);
   }
 }
 
@@ -382,7 +454,7 @@ export function createRollButton(
   btn.textContent = `Roll ${diceSet.name}`;
 
   btn.addEventListener('click', () => {
-    const result = rollDice(diceSet.dice);
+    const result = rollDice({ dice: diceSet.dice.map((c) => c.type) });
     onRoll(result);
   });
 

@@ -1,11 +1,8 @@
 // Queens & Guards Game Rules
 // Movement, capture, and win condition logic
 
+import type { QueensGuardsState, Player, BoardCoord, QGMove } from './types';
 import {
-  QueensGuardsState,
-  Player,
-  BoardCoord,
-  QGMove,
   CONFIG,
   cellKey,
   parseKey,
@@ -22,7 +19,10 @@ import {
 /**
  * Get all valid moves for a piece
  */
-export function getValidMoves(state: QueensGuardsState, from: BoardCoord): BoardCoord[] {
+export function getValidMoves(
+  state: QueensGuardsState,
+  from: BoardCoord
+): BoardCoord[] {
   const cell = state.cells.get(cellKey(from.ring, from.position));
   if (!cell?.piece) return [];
 
@@ -58,7 +58,11 @@ export function getValidMoves(state: QueensGuardsState, from: BoardCoord): Board
 /**
  * Check if placing a piece at coord would result in being sandwiched
  */
-function wouldBeSandwiched(state: QueensGuardsState, coord: BoardCoord, player: Player): boolean {
+function wouldBeSandwiched(
+  state: QueensGuardsState,
+  coord: BoardCoord,
+  player: Player
+): boolean {
   const opponent = getOpponent(player);
 
   // Check all three directions through this hex
@@ -93,8 +97,9 @@ function getDirectionPairs(coord: BoardCoord): [BoardCoord, BoardCoord][] {
     for (let j = i + 1; j < adjacent.length; j++) {
       // Check if these two form a straight line through coord
       // For now, approximate by checking if they're roughly opposite
-      const a = adjacent[i];
-      const b = adjacent[j];
+      // ratchet: nested loops bound by adjacent.length — indices are in range.
+      const a = adjacent[i]!;
+      const b = adjacent[j]!;
 
       // Same ring, opposite sides
       if (a.ring === b.ring && a.ring === coord.ring) {
@@ -125,9 +130,15 @@ function getDirectionPairs(coord: BoardCoord): [BoardCoord, BoardCoord][] {
 /**
  * Execute a move
  */
-export function makeMove(state: QueensGuardsState, from: BoardCoord, to: BoardCoord): QueensGuardsState {
+export function makeMove(
+  state: QueensGuardsState,
+  from: BoardCoord,
+  to: BoardCoord
+): QueensGuardsState {
   const validMoves = getValidMoves(state, from);
-  const isValid = validMoves.some((m) => m.ring === to.ring && m.position === to.position);
+  const isValid = validMoves.some(
+    (m) => m.ring === to.ring && m.position === to.position
+  );
 
   if (!isValid) return state;
 
@@ -165,7 +176,10 @@ export function makeMove(state: QueensGuardsState, from: BoardCoord, to: BoardCo
     cells: newCells,
     selectedPiece: null,
     capturedPieces: [...state.capturedPieces, ...captured],
-    currentPlayer: captured.length > 0 ? state.currentPlayer : getOpponent(state.currentPlayer),
+    currentPlayer:
+      captured.length > 0
+        ? state.currentPlayer
+        : getOpponent(state.currentPlayer),
     moveHistory: [...state.moveHistory, move],
   };
 
@@ -181,7 +195,18 @@ export function makeMove(state: QueensGuardsState, from: BoardCoord, to: BoardCo
 /**
  * Check for captures after a move and mark captured pieces
  */
-function checkCaptures(cells: Map<string, { ring: number; position: number; piece: { id: string; player: Player; type: 'queen' | 'guard' } | null }>, movedTo: BoardCoord, mover: Player): BoardCoord[] {
+function checkCaptures(
+  cells: Map<
+    string,
+    {
+      ring: number;
+      position: number;
+      piece: { id: string; player: Player; type: 'queen' | 'guard' } | null;
+    }
+  >,
+  movedTo: BoardCoord,
+  mover: Player
+): BoardCoord[] {
   const captured: BoardCoord[] = [];
   const opponent = getOpponent(mover);
 
@@ -197,7 +222,9 @@ function checkCaptures(cells: Map<string, { ring: number; position: number; piec
 
     for (const far of furtherAdjacent) {
       // Skip if it's the cell we just moved to
-      if (far.ring === movedTo.ring && far.position === movedTo.position) continue;
+      if (far.ring === movedTo.ring && far.position === movedTo.position) {
+        continue;
+      }
 
       const farCell = cells.get(cellKey(far.ring, far.position));
 
@@ -223,9 +250,15 @@ function formsLine(a: BoardCoord, b: BoardCoord, c: BoardCoord): boolean {
   // Simplified: check if b is "between" a and c geometrically
   // All three on same ring
   if (a.ring === b.ring && b.ring === c.ring) {
-    const positions = [a.position, b.position, c.position].sort((x, y) => x - y);
+    const positions = [a.position, b.position, c.position].sort(
+      (x, y) => x - y
+    );
     // Check if middle position is actually between
-    return positions[1] === b.position || positions[1] === a.position || positions[1] === c.position;
+    return (
+      positions[1] === b.position ||
+      positions[1] === a.position ||
+      positions[1] === c.position
+    );
   }
 
   // Line going through rings (radial)
@@ -237,6 +270,25 @@ function formsLine(a: BoardCoord, b: BoardCoord, c: BoardCoord): boolean {
   }
 
   return false;
+}
+
+/**
+ * Empty outer-ring cells a captured piece may be restored to.
+ * Official Queens & Guards / Agon: the capturer relocates the sandwiched
+ * piece to any vacant space on the outermost ring, then the opponent plays.
+ */
+export function getRestoreTargets(state: QueensGuardsState): BoardCoord[] {
+  if (state.capturedPieces.length === 0) return [];
+  const outerRing = CONFIG.NUM_RINGS - 1;
+  const targets: BoardCoord[] = [];
+  const count = cellsInRing(outerRing);
+  for (let pos = 0; pos < count; pos++) {
+    const cell = state.cells.get(cellKey(outerRing, pos));
+    if (cell && !cell.piece) {
+      targets.push({ ring: outerRing, position: pos });
+    }
+  }
+  return targets;
 }
 
 /**
@@ -273,14 +325,18 @@ export function restoreCapturedPiece(
 
   // Remove from captured list
   const newCaptured = state.capturedPieces.filter(
-    (c) => c.ring !== capturedCoord.ring || c.position !== capturedCoord.position
+    (c) =>
+      c.ring !== capturedCoord.ring || c.position !== capturedCoord.position
   );
 
   return {
     ...state,
     cells: newCells,
     capturedPieces: newCaptured,
-    currentPlayer: newCaptured.length > 0 ? state.currentPlayer : getOpponent(state.currentPlayer),
+    currentPlayer:
+      newCaptured.length > 0
+        ? state.currentPlayer
+        : getOpponent(state.currentPlayer),
   };
 }
 
@@ -327,7 +383,10 @@ export function hasValidMoves(state: QueensGuardsState): boolean {
 /**
  * Select a piece
  */
-export function selectPiece(state: QueensGuardsState, coord: BoardCoord): QueensGuardsState {
+export function selectPiece(
+  state: QueensGuardsState,
+  coord: BoardCoord
+): QueensGuardsState {
   const key = cellKey(coord.ring, coord.position);
   const cell = state.cells.get(key);
 

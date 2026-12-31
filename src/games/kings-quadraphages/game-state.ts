@@ -1,8 +1,9 @@
-import { PlayerOwner } from './pieces';
+import type { PlayerOwner } from './pieces';
 import {
   isValidKingMove,
   isValidQuadraphagePlacement,
   checkWinCondition,
+  isDrawCondition,
   getOpponent,
 } from './rules';
 
@@ -10,7 +11,7 @@ import {
 const BOARD_SIZE = 9;
 
 // Piece on the board
-export interface GamePiece {
+interface GamePiece {
   type: 'king' | 'quadraphage';
   owner: PlayerOwner;
 }
@@ -74,10 +75,17 @@ export function createInitialGameState(): GameState {
   );
 
   // Place Player 1 King at row 1, col 5 (0-indexed: row 0, col 4)
-  board[0][4] = { type: 'king', owner: 'player1' };
+  // ratchet: board is dense BOARD_SIZE×BOARD_SIZE.
+  const p1Row = board[0];
+  if (p1Row !== undefined) {
+    p1Row[4] = { type: 'king', owner: 'player1' };
+  }
 
   // Place Player 2 King at row 9, col 5 (0-indexed: row 8, col 4)
-  board[8][4] = { type: 'king', owner: 'player2' };
+  const p2Row = board[8];
+  if (p2Row !== undefined) {
+    p2Row[4] = { type: 'king', owner: 'player2' };
+  }
 
   return {
     board,
@@ -92,11 +100,19 @@ export function createInitialGameState(): GameState {
 }
 
 // Get king position for a player (returns 1-based position)
-export function getKingPosition(state: GameState, player: PlayerOwner): Position | null {
+export function getKingPosition(
+  state: GameState,
+  player: PlayerOwner
+): Position | null {
   for (let row = 0; row < BOARD_SIZE; row++) {
+    const boardRow = state.board[row];
+    if (boardRow === undefined) {
+      continue;
+    }
     for (let col = 0; col < BOARD_SIZE; col++) {
-      const cell = state.board[row][col];
-      if (cell && cell.type === 'king' && cell.owner === player) {
+      // ratchet: dense BOARD_SIZE×BOARD_SIZE board.
+      const cell = boardRow[col];
+      if (cell?.type === 'king' && cell.owner === player) {
         return toPosition({ row, col });
       }
     }
@@ -111,7 +127,8 @@ export function getSupply(state: GameState, player: PlayerOwner): number {
 
 // Get current phase message
 export function getCurrentPhaseMessage(state: GameState): string {
-  const playerName = state.currentPlayer === 'player1' ? 'Player 1' : 'Player 2';
+  const playerName =
+    state.currentPlayer === 'player1' ? 'Player 1' : 'Player 2';
 
   switch (state.turnPhase) {
     case 'moveKing':
@@ -122,19 +139,17 @@ export function getCurrentPhaseMessage(state: GameState): string {
     case 'placeQuadraphage':
       return `${playerName}: Place a Quadraphage`;
     case 'gameOver': {
+      if (!state.winner) {
+        return 'Game Over! Tie!';
+      }
       const winnerName = state.winner === 'player1' ? 'Player 1' : 'Player 2';
       return `Game Over! ${winnerName} wins!`;
     }
+    default: {
+      const _exhaustive: never = state.turnPhase;
+      return _exhaustive;
+    }
   }
-}
-
-// Convert GameState to rules engine format
-function toRulesGameState(state: GameState) {
-  return {
-    board: state.board,
-    player1Supply: state.player1Supply,
-    player2Supply: state.player2Supply,
-  };
 }
 
 // Select the current player's king
@@ -165,12 +180,11 @@ export function moveKing(state: GameState, destination: Position): GameState {
     return state;
   }
 
-  // Convert to 0-based for rules engine
+  // Convert 1-based destination to 0-based index for rules engine
   const destIndex = toIndex(destination);
-  const rulesState = toRulesGameState(state);
 
   // Validate the move
-  if (!isValidKingMove(rulesState, state.currentPlayer, destIndex)) {
+  if (!isValidKingMove(state, state.currentPlayer, destIndex)) {
     return state;
   }
 
@@ -179,10 +193,20 @@ export function moveKing(state: GameState, destination: Position): GameState {
   const fromIndex = toIndex(kingPos);
 
   // Clear old position
-  newBoard[fromIndex.row][fromIndex.col] = null;
+  // ratchet: fromIndex/destIndex come from validated king positions.
+  const fromRow = newBoard[fromIndex.row];
+  if (fromRow !== undefined) {
+    fromRow[fromIndex.col] = null;
+  }
 
   // Place king at new position
-  newBoard[destIndex.row][destIndex.col] = { type: 'king', owner: state.currentPlayer };
+  const destRow = newBoard[destIndex.row];
+  if (destRow !== undefined) {
+    destRow[destIndex.col] = {
+      type: 'king',
+      owner: state.currentPlayer,
+    };
+  }
 
   // Create move history entry
   const moveEntry: MoveHistoryEntry = {
@@ -192,17 +216,28 @@ export function moveKing(state: GameState, destination: Position): GameState {
     to: destination,
   };
 
-  return {
+  const afterMove: GameState = {
     ...state,
     board: newBoard,
     selectedKingPosition: null,
     turnPhase: 'placeQuadraphage',
     moveHistory: [...state.moveHistory, moveEntry],
   };
+
+  // Official rule: a turn is king then chip. With no chips left, skip
+  // placement and settle (win if a king is trapped, otherwise end/tie).
+  if (getSupply(afterMove, afterMove.currentPlayer) <= 0) {
+    return endTurn(afterMove);
+  }
+
+  return afterMove;
 }
 
 // Place a quadraphage at a position
-export function placeQuadraphage(state: GameState, position: Position): GameState {
+export function placeQuadraphage(
+  state: GameState,
+  position: Position
+): GameState {
   if (state.turnPhase !== 'placeQuadraphage') {
     return state;
   }
@@ -213,24 +248,34 @@ export function placeQuadraphage(state: GameState, position: Position): GameStat
     return state;
   }
 
-  // Convert to 0-based for rules engine
+  // Convert 1-based position to 0-based index for rules engine
   const posIndex = toIndex(position);
-  const rulesState = toRulesGameState(state);
 
   // Validate the placement
-  if (!isValidQuadraphagePlacement(rulesState, posIndex)) {
+  if (!isValidQuadraphagePlacement(state, posIndex)) {
     return state;
   }
 
   // Create new board with quadraphage placed
   const newBoard = cloneBoard(state.board);
-  newBoard[posIndex.row][posIndex.col] = { type: 'quadraphage', owner: state.currentPlayer };
+  // ratchet: isValidQuadraphagePlacement already bounds-checked posIndex.
+  const placeRow = newBoard[posIndex.row];
+  if (placeRow !== undefined) {
+    placeRow[posIndex.col] = {
+      type: 'quadraphage',
+      owner: state.currentPlayer,
+    };
+  }
 
   // Update supply
   const newPlayer1Supply =
-    state.currentPlayer === 'player1' ? state.player1Supply - 1 : state.player1Supply;
+    state.currentPlayer === 'player1'
+      ? state.player1Supply - 1
+      : state.player1Supply;
   const newPlayer2Supply =
-    state.currentPlayer === 'player2' ? state.player2Supply - 1 : state.player2Supply;
+    state.currentPlayer === 'player2'
+      ? state.player2Supply - 1
+      : state.player2Supply;
 
   // Create move history entry
   const moveEntry: MoveHistoryEntry = {
@@ -256,20 +301,38 @@ export function placeQuadraphage(state: GameState, position: Position): GameStat
 export function endTurn(state: GameState): GameState {
   const opponent = getOpponent(state.currentPlayer);
 
-  // Check win condition using the rules engine
-  const rulesState = toRulesGameState(state);
-  const winner = checkWinCondition(rulesState);
+  const winner = checkWinCondition(state);
 
   if (winner) {
     return {
       ...state,
       winner,
       turnPhase: 'gameOver',
-      currentPlayer: opponent, // Switch player even though game is over
+      currentPlayer: opponent,
     };
   }
 
-  // Continue game
+  if (isDrawCondition(state)) {
+    return {
+      ...state,
+      winner: null,
+      turnPhase: 'gameOver',
+      currentPlayer: opponent,
+    };
+  }
+
+  // Highlights: the game has ended when a player has no more chips to place
+  // at the beginning of a turn. Incoming player with an empty supply → tie
+  // (trap wins are already handled above).
+  if (getSupply(state, opponent) <= 0) {
+    return {
+      ...state,
+      winner: null,
+      turnPhase: 'gameOver',
+      currentPlayer: opponent,
+    };
+  }
+
   return {
     ...state,
     currentPlayer: opponent,
@@ -289,19 +352,22 @@ export function isValidMove(state: GameState, destination: Position): boolean {
   }
 
   const destIndex = toIndex(destination);
-  const rulesState = toRulesGameState(state);
-
-  return isValidKingMove(rulesState, state.currentPlayer, destIndex);
+  return isValidKingMove(state, state.currentPlayer, destIndex);
 }
 
 // Check if a placement is valid
-export function isValidPlacement(state: GameState, position: Position): boolean {
+export function isValidPlacement(
+  state: GameState,
+  position: Position
+): boolean {
   if (state.turnPhase !== 'placeQuadraphage') {
     return false;
   }
 
-  const posIndex = toIndex(position);
-  const rulesState = toRulesGameState(state);
+  if (getSupply(state, state.currentPlayer) <= 0) {
+    return false;
+  }
 
-  return isValidQuadraphagePlacement(rulesState, posIndex);
+  const posIndex = toIndex(position);
+  return isValidQuadraphagePlacement(state, posIndex);
 }

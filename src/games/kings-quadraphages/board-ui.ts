@@ -1,14 +1,39 @@
 import {
-  GameState,
-  Position,
+  type GameState,
+  type Position,
   selectKing,
   moveKing,
   placeQuadraphage,
+  endTurn,
   isValidMove,
+  isValidPlacement,
   getCurrentPhaseMessage,
   getKingPosition,
+  getSupply,
 } from './game-state';
 import { getOpponent } from './rules';
+import { getGameModeChromeRoot, seatIcon } from '../../ui/player-colors';
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  markBoardAsGrid,
+  bindGridNavigation,
+  bindBoardCellKeys,
+  captureFocusedCell,
+  restoreGridFocus,
+  markStatusLive,
+  type BoardFocusable,
+} from '../../ui/board-a11y';
+
+/** True when vs-AI chrome is on and it is the computer's seat to act. */
+function isComputerSeatTurn(state: GameState): boolean {
+  const root = getGameModeChromeRoot();
+  if (root?.dataset.opponent !== 'ai') {
+    return false;
+  }
+  const aiSeat = root.dataset.aiSeat === 'player1' ? 'player1' : 'player2';
+  return state.currentPlayer === aiSeat;
+}
 
 // Click handler callback type
 export type CellClickCallback = (row: number, col: number) => void;
@@ -34,14 +59,21 @@ export function handleCellClick(
 
   // Move King phase
   if (state.turnPhase === 'moveKing') {
-    const clickedCell = state.board[row - 1][col - 1]; // Convert 1-based to 0-based
+    // ratchet: dense BOARD_SIZE×BOARD_SIZE board; row/col are 1-based valid seats.
+    const moveRow = state.board[row - 1]; // Convert 1-based to 0-based
+    if (moveRow === undefined) {
+      return { state, isInvalidClick: false };
+    }
+    const clickedCell = moveRow[col - 1];
 
     // Check if clicked on current player's King
-    if (clickedCell?.type === 'king' && clickedCell?.owner === state.currentPlayer) {
+    if (
+      clickedCell?.type === 'king' &&
+      clickedCell?.owner === state.currentPlayer
+    ) {
       // If King is already selected and we click it again, deselect
       if (
-        state.selectedKingPosition &&
-        state.selectedKingPosition.row === row &&
+        state.selectedKingPosition?.row === row &&
         state.selectedKingPosition.col === col
       ) {
         return {
@@ -72,11 +104,24 @@ export function handleCellClick(
 
   // Place Quadraphage phase
   if (state.turnPhase === 'placeQuadraphage') {
-    const clickedCell = state.board[row - 1][col - 1];
+    // Empty supply: cannot place. Settle instead of ignoring clicks forever.
+    if (getSupply(state, state.currentPlayer) <= 0) {
+      return { state: endTurn(state), isInvalidClick: false };
+    }
+
+    // ratchet: dense BOARD_SIZE×BOARD_SIZE board; row/col are 1-based valid seats.
+    const placeRow = state.board[row - 1];
+    if (placeRow === undefined) {
+      return { state, isInvalidClick: true };
+    }
+    const clickedCell = placeRow[col - 1];
 
     // Only place on empty cells
     if (clickedCell === null) {
-      return { state: placeQuadraphage(state, position), isInvalidClick: false };
+      return {
+        state: placeQuadraphage(state, position),
+        isInvalidClick: false,
+      };
     }
 
     // Occupied cell - invalid click
@@ -86,98 +131,221 @@ export function handleCellClick(
   return { state, isInvalidClick: false };
 }
 
-// Render the game board
+const KINGS_BOARD_SIZE = 9;
+const KINGS_CELL_COUNT = KINGS_BOARD_SIZE * KINGS_BOARD_SIZE;
+
+/** Mutable click binding so listeners can be attached once (#11). */
+interface BoardClickBinding {
+  onCellClick?: CellClickCallback | undefined;
+}
+
+const boardClickBindings = new WeakMap<HTMLElement, BoardClickBinding>();
+
+function syncKingsCell(
+  cell: HTMLElement,
+  state: GameState,
+  row: number,
+  col: number
+): void {
+  const isLight = (row + col) % 2 === 0;
+  cell.className = `cell ${isLight ? 'cell-light' : 'cell-dark'}`;
+  cell.dataset.row = String(row);
+  cell.dataset.col = String(col);
+
+  // ratchet: dense BOARD_SIZE×BOARD_SIZE board; sync loops 1..KINGS_BOARD_SIZE.
+  const syncRow = state.board[row - 1];
+  if (syncRow === undefined) {
+    return;
+  }
+  const piece = syncRow[col - 1];
+  if (piece === undefined) {
+    return;
+  }
+  const colLetter = String.fromCharCode(64 + col);
+  const coord = `${colLetter}${row}`;
+  let owner: string | undefined;
+  let pieceName: string | undefined;
+  let empty = false;
+
+  if (piece === null) {
+    cell.classList.add('cell-empty');
+    cell.textContent = '';
+    empty = true;
+  } else if (piece.type === 'king') {
+    cell.classList.add('cell-king');
+    cell.classList.add(piece.owner === 'player1' ? 'cell-p1' : 'cell-p2');
+    cell.textContent = '♚';
+    owner = piece.owner === 'player1' ? 'Player 1' : 'Player 2';
+    pieceName = 'King';
+  } else if (piece.type === 'quadraphage') {
+    cell.classList.add('cell-quad');
+    cell.classList.add(piece.owner === 'player1' ? 'cell-p1' : 'cell-p2');
+    cell.textContent = '●';
+    owner = piece.owner === 'player1' ? 'Player 1' : 'Player 2';
+    pieceName = 'Quadraphage';
+  }
+
+  if (
+    state.selectedKingPosition?.row === row &&
+    state.selectedKingPosition.col === col
+  ) {
+    cell.classList.add('cell-selected');
+  }
+
+  // Omit actionable targets on the AI seat (Hex #383 / aria honesty).
+  const announceTargets = !isComputerSeatTurn(state);
+
+  const isValidMoveTarget =
+    announceTargets &&
+    Boolean(state.selectedKingPosition) &&
+    state.turnPhase === 'moveKing' &&
+    isValidMove(state, { row, col });
+
+  if (isValidMoveTarget) {
+    cell.classList.add('cell-valid-move');
+  }
+
+  const isPlacementTarget =
+    announceTargets && isValidPlacement(state, { row, col });
+
+  if (isPlacementTarget) {
+    cell.classList.add('cell-valid-placement');
+  }
+
+  makeGridCell(
+    cell,
+    buildCellAriaLabel({
+      coord,
+      empty,
+      owner,
+      piece: pieceName,
+      validMove: isValidMoveTarget,
+      validPlacement: isPlacementTarget,
+    })
+  );
+
+  if (state.moveHistory.length > 0) {
+    // ratchet: length > 0 ⇒ last index defined.
+    const lastMove = state.moveHistory[state.moveHistory.length - 1];
+    if (lastMove?.to.row === row && lastMove.to.col === col) {
+      cell.classList.add('cell-last-move');
+    }
+  }
+}
+
+function ensureKingsBoard(container: HTMLElement): {
+  boardEl: HTMLElement;
+  created: boolean;
+} {
+  let boardEl = container.querySelector(
+    ':scope > .board'
+  ) as HTMLElement | null;
+  // Cells may sit under .aria-grid-row wrappers after ensureAriaGridRows —
+  // do not require :scope > .cell or every paint remounts and drops focus.
+  const cells = boardEl
+    ? (Array.from(boardEl.querySelectorAll('.cell')) as HTMLElement[])
+    : [];
+
+  if (boardEl && cells.length === KINGS_CELL_COUNT) {
+    return { boardEl, created: false };
+  }
+
+  container.replaceChildren();
+  boardEl = document.createElement('div');
+  boardEl.className = 'board kings-board';
+  markBoardAsGrid(boardEl);
+
+  const fragment = document.createDocumentFragment();
+  for (let row = 1; row <= KINGS_BOARD_SIZE; row++) {
+    for (let col = 1; col <= KINGS_BOARD_SIZE; col++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.row = String(row);
+      cell.dataset.col = String(col);
+      fragment.appendChild(cell);
+    }
+  }
+  boardEl.appendChild(fragment);
+  container.appendChild(boardEl);
+  return { boardEl, created: true };
+}
+
+function bindKingsBoardInteractions(
+  boardEl: HTMLElement,
+  container: HTMLElement
+): void {
+  const handleCellAction = (cellEl: BoardFocusable) => {
+    const binding = boardClickBindings.get(container);
+    if (!binding?.onCellClick) {
+      return;
+    }
+
+    const clickedRow = parseInt(cellEl.getAttribute('data-row') ?? '', 10);
+    const clickedCol = parseInt(cellEl.getAttribute('data-col') ?? '', 10);
+    if (!Number.isFinite(clickedRow) || !Number.isFinite(clickedCol)) {
+      return;
+    }
+    if (
+      clickedRow < 1 ||
+      clickedRow > KINGS_BOARD_SIZE ||
+      clickedCol < 1 ||
+      clickedCol > KINGS_BOARD_SIZE
+    ) {
+      return;
+    }
+    binding.onCellClick(clickedRow, clickedCol);
+  };
+
+  boardEl.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const cellEl = target.closest('.cell') as HTMLElement | null;
+    if (!cellEl || !boardEl.contains(cellEl)) {
+      return;
+    }
+    handleCellAction(cellEl);
+  });
+
+  bindBoardCellKeys(
+    boardEl,
+    (el) => el.classList.contains('cell'),
+    handleCellAction
+  );
+  bindGridNavigation(boardEl);
+}
+
+/**
+ * Render the game board.
+ * Cells are created once and updated in place (#11) so focus / CSS transitions
+ * survive state changes and Playwright "element is not stable" churn drops.
+ */
 export function renderBoard(
   state: GameState,
   container: HTMLElement,
   onCellClick?: CellClickCallback
 ): void {
-  container.innerHTML = '';
+  const previousFocus = captureFocusedCell(container);
+  const { boardEl, created } = ensureKingsBoard(container);
 
-  const boardEl = document.createElement('div');
-  boardEl.className = 'board';
+  boardClickBindings.set(container, { onCellClick });
+  if (created) {
+    bindKingsBoardInteractions(boardEl, container);
+  }
 
-  // Add phase class for CSS styling
+  boardEl.className = 'board kings-board';
   boardEl.classList.add(`phase-${state.turnPhase}`);
 
-  // Loop through rows 1-9 and columns 1-9 (1-based indexing)
-  for (let row = 1; row <= 9; row++) {
-    for (let col = 1; col <= 9; col++) {
-      const cell = document.createElement('div');
-      cell.className = 'cell';
-      cell.dataset.row = String(row);
-      cell.dataset.col = String(col);
-
-      // Accessibility: make cells focusable and clickable via keyboard
-      cell.setAttribute('role', 'button');
-      cell.setAttribute('tabindex', '0');
-
-      // Checkerboard pattern
-      const isLight = (row + col) % 2 === 0;
-      cell.classList.add(isLight ? 'cell-light' : 'cell-dark');
-
-      // Get cell contents (convert to 0-based for array access)
-      const piece = state.board[row - 1][col - 1];
-
-      // Build aria-label for accessibility
-      const colLetter = String.fromCharCode(64 + col);
-      let ariaLabel = `${colLetter}${row}`;
-
-      if (piece === null) {
-        cell.classList.add('cell-empty');
-        ariaLabel += ', empty';
-      } else if (piece.type === 'king') {
-        cell.classList.add('cell-king');
-        cell.classList.add(piece.owner === 'player1' ? 'cell-p1' : 'cell-p2');
-        cell.textContent = '♚';
-        const playerName = piece.owner === 'player1' ? 'Player 1' : 'Player 2';
-        ariaLabel += `, ${playerName} King`;
-      } else if (piece.type === 'quadraphage') {
-        cell.classList.add('cell-quad');
-        cell.classList.add(piece.owner === 'player1' ? 'cell-p1' : 'cell-p2');
-        cell.textContent = '●';
-        const playerName = piece.owner === 'player1' ? 'Player 1' : 'Player 2';
-        ariaLabel += `, ${playerName} Quadraphage`;
+  const cells = Array.from(boardEl.querySelectorAll('.cell')) as HTMLElement[];
+  let i = 0;
+  for (let row = 1; row <= KINGS_BOARD_SIZE; row++) {
+    for (let col = 1; col <= KINGS_BOARD_SIZE; col++) {
+      const cellEl = cells[i++];
+      if (cellEl === undefined) {
+        continue;
       }
-
-      cell.setAttribute('aria-label', ariaLabel);
-
-      // Check if this cell is selected
-      if (
-        state.selectedKingPosition &&
-        state.selectedKingPosition.row === row &&
-        state.selectedKingPosition.col === col
-      ) {
-        cell.classList.add('cell-selected');
-      }
-
-      // Highlight valid moves when king is selected
-      if (
-        state.selectedKingPosition &&
-        state.turnPhase === 'moveKing' &&
-        isValidMove(state, { row, col })
-      ) {
-        cell.classList.add('cell-valid-move');
-      }
-
-      // Mark valid placement cells during quadraphage phase
-      if (state.turnPhase === 'placeQuadraphage' && piece === null) {
-        cell.classList.add('cell-valid-placement');
-      }
-
-      // Highlight last move
-      if (state.moveHistory.length > 0) {
-        const lastMove = state.moveHistory[state.moveHistory.length - 1];
-        if (lastMove.to.row === row && lastMove.to.col === col) {
-          cell.classList.add('cell-last-move');
-        }
-      }
-
-      boardEl.appendChild(cell);
+      syncKingsCell(cellEl, state, row, col);
     }
   }
 
-  // Highlight trapped king on game over
   if (state.turnPhase === 'gameOver' && state.winner) {
     const loser = getOpponent(state.winner);
     const loserKingPos = getKingPosition(state, loser);
@@ -191,34 +359,7 @@ export function renderBoard(
     }
   }
 
-  // Event delegation for clicks
-  if (onCellClick) {
-    const handleCellAction = (cellEl: HTMLElement) => {
-      const clickedRow = parseInt(cellEl.dataset.row!, 10);
-      const clickedCol = parseInt(cellEl.dataset.col!, 10);
-      onCellClick(clickedRow, clickedCol);
-    };
-
-    boardEl.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
-      const cellEl = target.closest('.cell') as HTMLElement;
-      if (!cellEl) return;
-      handleCellAction(cellEl);
-    });
-
-    // Keyboard support for accessibility
-    boardEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        const target = e.target as HTMLElement;
-        if (target.classList.contains('cell')) {
-          e.preventDefault();
-          handleCellAction(target);
-        }
-      }
-    });
-  }
-
-  container.appendChild(boardEl);
+  restoreGridFocus(container, previousFocus);
 }
 
 // Format a position as a coordinate string (e.g., "A1", "E5")
@@ -235,6 +376,7 @@ export function renderStatus(
   aiDifficulty: 'easy' | 'medium' | 'hard' = 'medium',
   isAIThinking: boolean = false
 ): void {
+  markStatusLive(container);
   container.innerHTML = '';
 
   const statusEl = document.createElement('div');
@@ -262,21 +404,25 @@ export function renderStatus(
   }
   statusEl.appendChild(turnEl);
 
-  // Winner celebration
-  if (state.winner) {
+  // Winner / tie celebration
+  if (state.turnPhase === 'gameOver') {
     const winnerEl = document.createElement('div');
     winnerEl.className = 'status-winner';
 
-    let winnerName: string;
-    if (gameMode === 'human-vs-ai') {
-      // In AI mode, show "You Win!" or "AI Wins!"
-      // AI is always player2 when human plays first
-      winnerName = state.winner === 'player1' ? 'You' : 'AI';
+    if (!state.winner) {
+      winnerEl.textContent = `🤝 ${seatIcon('player1')} ${seatIcon('player2')} Tie!`;
     } else {
-      winnerName = state.winner === 'player1' ? 'Player 1' : 'Player 2';
+      let winnerName: string;
+      if (gameMode === 'human-vs-ai') {
+        // In AI mode, show "You Win!" or "AI Wins!"
+        // AI is always player2 when human plays first
+        winnerName = state.winner === 'player1' ? 'You' : 'AI';
+      } else {
+        winnerName = state.winner === 'player1' ? 'Player 1' : 'Player 2';
+      }
+      const winnerColor = seatIcon(state.winner);
+      winnerEl.textContent = `🎉 ${winnerColor} ${winnerName} Win${winnerName === 'You' ? '' : 's'}! 🎉`;
     }
-    const winnerColor = state.winner === 'player1' ? '🔵' : '🔴';
-    winnerEl.textContent = `🎉 ${winnerColor} ${winnerName} Win${winnerName === 'You' ? '' : 's'}! 🎉`;
     statusEl.appendChild(winnerEl);
   }
 
@@ -287,13 +433,13 @@ export function renderStatus(
   const supply1El = document.createElement('span');
   supply1El.className = 'supply-p1';
   const p1Label = gameMode === 'human-vs-ai' ? 'You' : 'P1';
-  supply1El.textContent = `🔵 ${p1Label}: ${state.player1Supply}`;
+  supply1El.textContent = `${seatIcon('player1')} ${p1Label}: ${state.player1Supply}`;
   suppliesEl.appendChild(supply1El);
 
   const supply2El = document.createElement('span');
   supply2El.className = 'supply-p2';
   const p2Label = gameMode === 'human-vs-ai' ? 'AI' : 'P2';
-  supply2El.textContent = `🔴 ${p2Label}: ${state.player2Supply}`;
+  supply2El.textContent = `${seatIcon('player2')} ${p2Label}: ${state.player2Supply}`;
   suppliesEl.appendChild(supply2El);
 
   statusEl.appendChild(suppliesEl);
@@ -302,7 +448,10 @@ export function renderStatus(
 }
 
 // Render the move history (renders into the history-content div)
-export function renderMoveHistory(state: GameState, container: HTMLElement): void {
+export function renderMoveHistory(
+  state: GameState,
+  container: HTMLElement
+): void {
   container.innerHTML = '';
 
   const titleEl = document.createElement('div');
@@ -329,7 +478,7 @@ export function renderMoveHistory(state: GameState, container: HTMLElement): voi
       moveEl.classList.add(move.player === 'player1' ? 'move-p1' : 'move-p2');
 
       const moveNumber = startIndex - idx;
-      const playerIcon = move.player === 'player1' ? '🔵' : '🔴';
+      const playerIcon = seatIcon(move.player);
 
       let moveText: string;
       if (move.action === 'moveKing') {

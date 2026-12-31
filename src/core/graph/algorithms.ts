@@ -1,7 +1,7 @@
 // Graph Algorithms - Pathfinding, connectivity, and traversal
 // Core algorithms for network-based game mechanics
 
-import { Graph, NodeId, GraphPath, PathResult, GraphBoard } from './types';
+import type { Graph, NodeId, GraphPath, PathResult, GraphBoard } from './types';
 
 /**
  * Get all neighbors of a node
@@ -48,12 +48,20 @@ export function bfs(graph: Graph, start: NodeId, end: NodeId): PathResult {
   }
 
   const visited = new Set<NodeId>();
-  const queue: { node: NodeId; path: NodeId[] }[] = [{ node: start, path: [start] }];
+  const queue: { node: NodeId; path: NodeId[] }[] = [
+    { node: start, path: [start] },
+  ];
 
   while (queue.length > 0) {
-    const { node, path } = queue.shift()!;
+    const current = queue.shift();
+    if (current === undefined) {
+      break;
+    }
+    const { node, path } = current;
 
-    if (visited.has(node)) continue;
+    if (visited.has(node)) {
+      continue;
+    }
     visited.add(node);
 
     const neighbors = getNeighbors(graph, node);
@@ -97,28 +105,43 @@ export function dijkstra(graph: Graph, start: NodeId, end: NodeId): PathResult {
     let minDist = Infinity;
 
     unvisited.forEach((nodeId) => {
-      const dist = distances.get(nodeId)!;
+      const dist = distances.get(nodeId);
+      if (dist === undefined) {
+        return;
+      }
       if (dist < minDist) {
         minDist = dist;
         current = nodeId;
       }
     });
 
-    if (current === null || minDist === Infinity) break;
-    if (current === end) break;
+    if (current === null || minDist === Infinity) {
+      break;
+    }
+    if (current === end) {
+      break;
+    }
 
     unvisited.delete(current);
 
     // Update neighbors
     const neighbors = getNeighbors(graph, current);
+    const currentDist = distances.get(current);
+    if (currentDist === undefined) {
+      continue;
+    }
     for (const neighbor of neighbors) {
-      if (!unvisited.has(neighbor)) continue;
+      if (!unvisited.has(neighbor)) {
+        continue;
+      }
 
       const edge = getEdge(graph, current, neighbor);
       const weight = edge?.weight ?? 1;
-      const alt = distances.get(current)! + weight;
+      const alt = currentDist + weight;
+      const neighborDist = distances.get(neighbor);
 
-      if (alt < distances.get(neighbor)!) {
+      // Missing map entries never update (same as prior NaN comparison).
+      if (neighborDist !== undefined && alt < neighborDist) {
         distances.set(neighbor, alt);
         previous.set(neighbor, current);
       }
@@ -126,7 +149,9 @@ export function dijkstra(graph: Graph, start: NodeId, end: NodeId): PathResult {
   }
 
   // Reconstruct path
-  if (distances.get(end) === Infinity) {
+  // Missing end is not Infinity (only initialized nodes are); keep found+stub path.
+  const endDistance = distances.get(end);
+  if (endDistance === Infinity) {
     return { found: false, path: [], distance: -1 };
   }
 
@@ -141,7 +166,8 @@ export function dijkstra(graph: Graph, start: NodeId, end: NodeId): PathResult {
   return {
     found: true,
     path,
-    distance: distances.get(end)!,
+    // Documented quirk: absent end yields undefined distance (Map.get).
+    distance: endDistance as number,
   };
 }
 
@@ -149,17 +175,26 @@ export function dijkstra(graph: Graph, start: NodeId, end: NodeId): PathResult {
  * Check if graph is connected (all nodes reachable from any node)
  */
 export function isConnected(graph: Graph): boolean {
-  if (graph.nodes.size === 0) return true;
+  if (graph.nodes.size === 0) {
+    return true;
+  }
 
   const startResult = graph.nodes.keys().next();
-  if (startResult.done) return true;
+  if (startResult.done) {
+    return true;
+  }
   const start: NodeId = startResult.value;
   const visited = new Set<NodeId>();
   const queue: NodeId[] = [start];
 
   while (queue.length > 0) {
-    const node = queue.shift()!;
-    if (visited.has(node)) continue;
+    const node = queue.shift();
+    if (node === undefined) {
+      break;
+    }
+    if (visited.has(node)) {
+      continue;
+    }
     visited.add(node);
 
     const neighbors = getNeighbors(graph, node);
@@ -181,14 +216,21 @@ export function findComponents(graph: Graph): NodeId[][] {
   const components: NodeId[][] = [];
 
   graph.nodes.forEach((_, nodeId) => {
-    if (visited.has(nodeId)) return;
+    if (visited.has(nodeId)) {
+      return;
+    }
 
     const component: NodeId[] = [];
     const queue: NodeId[] = [nodeId];
 
     while (queue.length > 0) {
-      const node = queue.shift()!;
-      if (visited.has(node)) continue;
+      const node = queue.shift();
+      if (node === undefined) {
+        break;
+      }
+      if (visited.has(node)) {
+        continue;
+      }
       visited.add(node);
       component.push(node);
 
@@ -214,8 +256,13 @@ export function findReachable(graph: Graph, start: NodeId): Set<NodeId> {
   const queue: NodeId[] = [start];
 
   while (queue.length > 0) {
-    const node = queue.shift()!;
-    if (reachable.has(node)) continue;
+    const node = queue.shift();
+    if (node === undefined) {
+      break;
+    }
+    if (reachable.has(node)) {
+      continue;
+    }
     reachable.add(node);
 
     const neighbors = getNeighbors(graph, node);
@@ -240,8 +287,15 @@ export function findAllPaths(
 ): GraphPath[] {
   const paths: GraphPath[] = [];
 
-  function dfs(current: NodeId, path: NodeId[], visited: Set<NodeId>, weight: number): void {
-    if (path.length > maxDepth) return;
+  function dfs(
+    current: NodeId,
+    path: NodeId[],
+    visited: Set<NodeId>,
+    weight: number
+  ): void {
+    if (path.length > maxDepth) {
+      return;
+    }
 
     if (current === end) {
       paths.push({ nodes: [...path], totalWeight: weight });
@@ -269,16 +323,28 @@ export function findAllPaths(
 /**
  * Find nodes at exact distance from start
  */
-export function findNodesAtDistance(graph: Graph, start: NodeId, distance: number): NodeId[] {
+export function findNodesAtDistance(
+  graph: Graph,
+  start: NodeId,
+  distance: number
+): NodeId[] {
   const distances = new Map<NodeId, number>();
   const queue: NodeId[] = [start];
   distances.set(start, 0);
 
   while (queue.length > 0) {
-    const node = queue.shift()!;
-    const nodeDist = distances.get(node)!;
+    const node = queue.shift();
+    if (node === undefined) {
+      break;
+    }
+    const nodeDist = distances.get(node);
+    if (nodeDist === undefined) {
+      continue;
+    }
 
-    if (nodeDist >= distance) continue;
+    if (nodeDist >= distance) {
+      continue;
+    }
 
     const neighbors = getNeighbors(graph, node);
     for (const neighbor of neighbors) {
@@ -297,16 +363,28 @@ export function findNodesAtDistance(graph: Graph, start: NodeId, distance: numbe
 /**
  * Find nodes within distance from start
  */
-export function findNodesWithinDistance(graph: Graph, start: NodeId, maxDistance: number): NodeId[] {
+export function findNodesWithinDistance(
+  graph: Graph,
+  start: NodeId,
+  maxDistance: number
+): NodeId[] {
   const distances = new Map<NodeId, number>();
   const queue: NodeId[] = [start];
   distances.set(start, 0);
 
   while (queue.length > 0) {
-    const node = queue.shift()!;
-    const nodeDist = distances.get(node)!;
+    const node = queue.shift();
+    if (node === undefined) {
+      break;
+    }
+    const nodeDist = distances.get(node);
+    if (nodeDist === undefined) {
+      continue;
+    }
 
-    if (nodeDist >= maxDistance) continue;
+    if (nodeDist >= maxDistance) {
+      continue;
+    }
 
     const neighbors = getNeighbors(graph, node);
     for (const neighbor of neighbors) {
@@ -340,11 +418,18 @@ export function findPlayerRegion(
   const queue: NodeId[] = [startNode];
 
   while (queue.length > 0) {
-    const node = queue.shift()!;
-    if (visited.has(node)) continue;
+    const node = queue.shift();
+    if (node === undefined) {
+      break;
+    }
+    if (visited.has(node)) {
+      continue;
+    }
 
     const state = board.nodeStates.get(node);
-    if (state?.owner !== playerId) continue;
+    if (state?.owner !== playerId) {
+      continue;
+    }
 
     visited.add(node);
     region.push(node);
@@ -363,7 +448,10 @@ export function findPlayerRegion(
 /**
  * Find all regions owned by a player
  */
-export function findAllPlayerRegions(board: GraphBoard, playerId: number): NodeId[][] {
+export function findAllPlayerRegions(
+  board: GraphBoard,
+  playerId: number
+): NodeId[][] {
   const visited = new Set<NodeId>();
   const regions: NodeId[][] = [];
 
@@ -397,14 +485,21 @@ export function playerConnectsSets(
 
   // Check if any node in setA connects to any node in setB through player nodes
   for (const startNode of setA) {
-    if (!playerNodes.has(startNode)) continue;
+    if (!playerNodes.has(startNode)) {
+      continue;
+    }
 
     const reachable = new Set<NodeId>();
     const queue: NodeId[] = [startNode];
 
     while (queue.length > 0) {
-      const node = queue.shift()!;
-      if (reachable.has(node)) continue;
+      const node = queue.shift();
+      if (node === undefined) {
+        break;
+      }
+      if (reachable.has(node)) {
+        continue;
+      }
       reachable.add(node);
 
       // Check if we reached setB
@@ -427,7 +522,10 @@ export function playerConnectsSets(
 /**
  * Count the longest path owned by a player
  */
-export function findLongestPlayerPath(board: GraphBoard, playerId: number): NodeId[] {
+export function findLongestPlayerPath(
+  board: GraphBoard,
+  playerId: number
+): NodeId[] {
   let longestPath: NodeId[] = [];
 
   // Get all player nodes

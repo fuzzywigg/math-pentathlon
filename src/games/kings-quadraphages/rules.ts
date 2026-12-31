@@ -1,13 +1,5 @@
-import {
-  GameState,
-  Position,
-  Board,
-  BOARD_SIZE,
-  isValidPosition,
-  isEmpty,
-  getSupply,
-  PlayerOwner,
-} from './board';
+import type { GameState, Position, Board, PlayerOwner } from './board';
+import { BOARD_SIZE, isValidPosition, isEmpty, getSupply } from './board';
 
 // All 8 possible directions a King can move
 const KING_DIRECTIONS: Position[] = [
@@ -22,10 +14,14 @@ const KING_DIRECTIONS: Position[] = [
 ];
 
 // Find a player's King position on the board
-export function findKingPosition(board: Board, player: PlayerOwner): Position | null {
+export function findKingPosition(
+  board: Board,
+  player: PlayerOwner
+): Position | null {
   for (let row = 0; row < BOARD_SIZE; row++) {
     for (let col = 0; col < BOARD_SIZE; col++) {
-      const piece = board[row][col];
+      // ratchet: dense BOARD_SIZE×BOARD_SIZE board.
+      const piece = board[row]![col];
       if (piece && piece.type === 'king' && piece.owner === player) {
         return { row, col };
       }
@@ -35,7 +31,10 @@ export function findKingPosition(board: Board, player: PlayerOwner): Position | 
 }
 
 // Get all valid positions a King can move to
-export function getValidKingMoves(state: GameState, player: PlayerOwner): Position[] {
+export function getValidKingMoves(
+  state: GameState,
+  player: PlayerOwner
+): Position[] {
   const kingPos = findKingPosition(state.board, player);
   if (!kingPos) {
     return [];
@@ -145,7 +144,10 @@ export function checkWinCondition(state: GameState): PlayerOwner | null {
 }
 
 // Check if a player can complete a full turn (move King + place Quadraphage)
-export function canCompleteTurn(state: GameState, player: PlayerOwner): boolean {
+export function canCompleteTurn(
+  state: GameState,
+  player: PlayerOwner
+): boolean {
   // Check if King has at least 1 valid move
   const validMoves = getValidKingMoves(state, player);
   if (validMoves.length === 0) {
@@ -172,13 +174,16 @@ export function isDrawCondition(state: GameState): boolean {
     return true;
   }
 
+  // Official Division I highlights: the game ends when a player has no chips
+  // left to place at the beginning of a turn. If neither King is trapped, that
+  // is a tie. Both supplies at 0 is the usual case after 30 chips each.
+  if (state.player1Supply <= 0 && state.player2Supply <= 0) {
+    return true;
+  }
+
   // Check if board is completely full except Kings and neither is trapped
   const emptyCount = getValidQuadraphagePlacements(state).length;
-  if (
-    emptyCount === 0 &&
-    player1Moves.length > 0 &&
-    player2Moves.length > 0
-  ) {
+  if (emptyCount === 0 && player1Moves.length > 0 && player2Moves.length > 0) {
     // Board is full, but both Kings can still move (into each other's space)
     // This is actually impossible since Kings can't occupy the same space
     // But handle it as a draw just in case
@@ -189,6 +194,4 @@ export function isDrawCondition(state: GameState): boolean {
 }
 
 // Get the opponent player
-export function getOpponent(player: PlayerOwner): PlayerOwner {
-  return player === 'player1' ? 'player2' : 'player1';
-}
+export { getOpponentSeat as getOpponent } from '../../core/seats';

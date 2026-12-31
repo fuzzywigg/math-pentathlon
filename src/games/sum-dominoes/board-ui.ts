@@ -1,15 +1,33 @@
 // Sum Dominoes & Dice Board UI
 // Rendering dominoes, board, and dice
 
+import { injectStylesOnce } from '../../ui/inject-styles';
 import {
-  SumDominoesState,
-  Domino,
-  PlacedDomino,
-  BoardPosition,
+  type SumDominoesState,
+  type Domino,
+  type PlacedDomino,
+  type BoardPosition,
   CONFIG,
   getDiceSum,
 } from './types';
 import { getValidPlacements } from './rules';
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  makeCellFocusable,
+  markBoardAsGrid,
+  bindGridNavigation,
+  bindCellActivateKeys,
+  collectGridCells,
+  applyRovingTabindex,
+} from '../../ui/board-a11y';
+import { getPlayerName } from '../../ui/seat-labels';
+export { getPlayerName };
+
+export interface SDBoardRenderOptions {
+  /** When false, skip placement / hand activation (AI seat pending). */
+  allowInput?: boolean;
+}
 
 // Colors
 const COLORS = {
@@ -19,33 +37,35 @@ const COLORS = {
   domino: '#f5f5dc',
   dominoBorder: '#333',
   pip: '#111',
-  player1: '#2196f3',
-  player2: '#f44336',
-  player1Light: '#bbdefb',
-  player2Light: '#ffcdd2',
   valid: '#4caf50',
   validLight: '#81c784',
   selected: '#ff9800',
 };
 
-// Domino dimensions
-const DOMINO_WIDTH = 40;
-const DOMINO_HEIGHT = 20;
-const CELL_SIZE = 22;
+// Domino dimensions (coarse-pointer media queries enlarge hit targets)
+const DOMINO_WIDTH = 48;
+const DOMINO_HEIGHT = 28;
+const CELL_SIZE = 28;
 
 /**
  * Render the game board
  */
 export function renderBoard(
   state: SumDominoesState,
-  onCellClick: (pos: BoardPosition, orientation: 'horizontal' | 'vertical') => void
+  onCellClick: (
+    pos: BoardPosition,
+    orientation: 'horizontal' | 'vertical'
+  ) => void,
+  options: SDBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'sd-board';
+  markBoardAsGrid(container);
 
   // Get valid placements for selected domino
   const validPlacements = new Set<string>();
-  if (state.selectedDomino && state.currentDice) {
+  if (allowInput && state.selectedDomino && state.currentDice) {
     const domino = state.hands[state.currentPlayer].find(
       (d) => d.id === state.selectedDomino
     );
@@ -53,7 +73,9 @@ export function renderBoard(
       const sum = getDiceSum(state.currentDice);
       const placements = getValidPlacements(state, domino, sum);
       placements.forEach((p) => {
-        validPlacements.add(`${p.position.row}-${p.position.col}-${p.orientation}`);
+        validPlacements.add(
+          `${p.position.row}-${p.position.col}-${p.orientation}`
+        );
       });
     }
   }
@@ -72,7 +94,12 @@ export function renderBoard(
         continue;
       }
 
-      const placed = state.board[row][col];
+      // ratchet: board is always BOARD_SIZE × BOARD_SIZE dense.
+      const boardRow = state.board[row];
+      if (boardRow === undefined) {
+        continue;
+      }
+      const placed = boardRow[col];
 
       if (placed) {
         // Render domino
@@ -96,16 +123,28 @@ export function renderBoard(
         // Check if valid placement
         const isValidH = validPlacements.has(`${row}-${col}-horizontal`);
         const isValidV = validPlacements.has(`${row}-${col}-vertical`);
+        const isValid = isValidH || isValidV;
 
-        if (isValidH || isValidV) {
+        if (isValid && allowInput) {
           cell.classList.add('sd-cell-valid');
 
-          cell.addEventListener('click', () => {
-            // Prefer horizontal, but use vertical if only that works
+          const activate = () => {
+            // Prefer horizontal; use vertical when that is the only legal span.
             const orientation = isValidH ? 'horizontal' : 'vertical';
             onCellClick({ row, col }, orientation);
-          });
+          };
+          cell.addEventListener('click', activate);
+          bindCellActivateKeys(cell, activate);
         }
+
+        makeGridCell(
+          cell,
+          buildCellAriaLabel({
+            coord: `${String.fromCharCode(65 + col)}${row + 1}`,
+            empty: true,
+            validPlacement: isValid,
+          })
+        );
 
         rowEl.appendChild(cell);
       }
@@ -113,6 +152,9 @@ export function renderBoard(
 
     container.appendChild(rowEl);
   }
+
+  bindGridNavigation(container);
+  applyRovingTabindex(collectGridCells(container));
 
   return container;
 }
@@ -207,30 +249,45 @@ function getPipPositions(value: number): [number, number][] {
 export function renderHand(
   state: SumDominoesState,
   player: 'player1' | 'player2',
-  onDominoClick: (dominoId: string) => void
+  onDominoClick: (dominoId: string) => void,
+  options: SDBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = `sd-hand sd-hand-${player}`;
+  container.setAttribute('role', 'list');
+  container.setAttribute(
+    'aria-label',
+    `${player === 'player1' ? 'Blue' : 'Red'} hand`
+  );
 
   const hand = state.hands[player];
   const isCurrentPlayer = state.currentPlayer === player;
-  const canSelect = isCurrentPlayer && state.phase === 'placing' && state.currentDice;
+  const canSelect =
+    allowInput &&
+    isCurrentPlayer &&
+    state.phase === 'placing' &&
+    Boolean(state.currentDice);
 
   for (const domino of hand) {
-    const dominoEl = createHandDomino(
-      domino,
-      state.selectedDomino === domino.id,
-      canSelect
+    const currentDice = state.currentDice;
+    const isPlayable =
+      canSelect && currentDice !== null
         ? (() => {
-            const sum = getDiceSum(state.currentDice!);
+            const sum = getDiceSum(currentDice);
             const placements = getValidPlacements(state, domino, sum);
             return placements.length > 0;
           })()
-        : false
-    );
+        : false;
+    const isSelected = state.selectedDomino === domino.id;
+    const dominoEl = createHandDomino(domino, isSelected, isPlayable);
 
-    if (canSelect) {
-      dominoEl.addEventListener('click', () => onDominoClick(domino.id));
+    if (isPlayable) {
+      const activate = () => {
+        onDominoClick(domino.id);
+      };
+      dominoEl.addEventListener('click', activate);
+      bindCellActivateKeys(dominoEl, activate);
     }
 
     container.appendChild(dominoEl);
@@ -249,9 +306,26 @@ function createHandDomino(
 ): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'sd-hand-domino';
+  wrapper.setAttribute('role', 'listitem');
+  wrapper.dataset.dominoId = domino.id;
 
-  if (isSelected) wrapper.classList.add('sd-hand-domino-selected');
-  if (isPlayable) wrapper.classList.add('sd-hand-domino-playable');
+  if (isSelected) {
+    wrapper.classList.add('sd-hand-domino-selected');
+  }
+  if (isPlayable) {
+    wrapper.classList.add('sd-hand-domino-playable');
+  }
+
+  const label = `Domino ${domino.face1}-${domino.face2}${
+    isPlayable ? ', playable' : ''
+  }${isSelected ? ', selected' : ''}`;
+
+  if (isPlayable) {
+    makeCellFocusable(wrapper, label);
+    wrapper.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+  } else {
+    wrapper.setAttribute('aria-label', label);
+  }
 
   // Face 1
   const face1 = createDominoFace(domino.face1);
@@ -330,25 +404,10 @@ function createDie(value: number): HTMLElement {
  * Inject CSS styles
  */
 export function injectSDStyles(): void {
-  const existingStyle = document.getElementById('sd-styles');
-  if (existingStyle) return;
-
-  const style = document.createElement('style');
-  style.id = 'sd-styles';
-  style.textContent = `
-    .sd-game-area {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1rem;
-      padding: 1rem;
-    }
-
-    .sd-main-layout {
-      display: flex;
-      gap: 2rem;
-      align-items: flex-start;
-    }
+  injectStylesOnce(
+    'sd-styles',
+    `
+    /* .sd-game-area / .sd-main-layout chrome → style.css */
 
     .sd-board {
       background: ${COLORS.background};
@@ -364,17 +423,43 @@ export function injectSDStyles(): void {
     .sd-cell {
       width: ${CELL_SIZE}px;
       height: ${CELL_SIZE}px;
+      min-width: ${CELL_SIZE}px;
+      min-height: ${CELL_SIZE}px;
       background: ${COLORS.boardCell};
       border: 1px solid ${COLORS.boardBorder};
+      box-sizing: border-box;
     }
 
     .sd-cell-valid {
       background: ${COLORS.validLight};
       cursor: pointer;
+      outline: 2px solid ${COLORS.valid};
+      outline-offset: -2px;
+      z-index: 1;
     }
 
-    .sd-cell-valid:hover {
+    .sd-cell-valid:hover,
+    .sd-cell-valid:focus-visible {
       background: ${COLORS.valid};
+    }
+
+    .sd-turn-hint {
+      text-align: center;
+      font-size: 0.95rem;
+      color: var(--color-neutral-600, #475569);
+      max-width: 36rem;
+      margin: 0 auto;
+      line-height: 1.35;
+    }
+
+    /* Enlarge in-game Roll / Pass beyond shared chrome defaults (44px floor) */
+    .sd-roll-btn,
+    .sd-pass-btn {
+      min-height: 44px;
+      min-width: 132px;
+      padding: 12px 22px;
+      font-size: 1rem;
+      touch-action: manipulation;
     }
 
     .sd-domino {
@@ -434,11 +519,11 @@ export function injectSDStyles(): void {
     }
 
     .sd-hand-player1 {
-      border: 2px solid ${COLORS.player1};
+      border: 2px solid var(--color-player1, #2196f3);
     }
 
     .sd-hand-player2 {
-      border: 2px solid ${COLORS.player2};
+      border: 2px solid var(--color-player2, #f44336);
     }
 
     .sd-hand-domino {
@@ -447,11 +532,15 @@ export function injectSDStyles(): void {
       background: ${COLORS.domino};
       border: 2px solid ${COLORS.dominoBorder};
       border-radius: 6px;
-      padding: 2px;
+      padding: 4px;
       cursor: default;
       transition: all 0.15s ease;
       width: ${DOMINO_WIDTH}px;
       height: ${DOMINO_HEIGHT}px;
+      min-width: 44px;
+      min-height: 44px;
+      box-sizing: border-box;
+      touch-action: manipulation;
     }
 
     .sd-hand-domino-playable {
@@ -469,149 +558,82 @@ export function injectSDStyles(): void {
       transform: translateY(-4px);
     }
 
-    .sd-dice-area {
-      display: flex;
-      justify-content: center;
-      padding: 1rem;
+    .sd-hand-domino-playable:focus-visible {
+      outline: 2px solid ${COLORS.selected};
+      outline-offset: 2px;
     }
 
-    .sd-roll-btn {
-      padding: 1rem 2rem;
-      font-size: 1.25rem;
-      font-weight: bold;
-      background: linear-gradient(135deg, #f57c00, #ff9800);
-      color: white;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      box-shadow: 0 4px 12px rgba(245, 124, 0, 0.3);
-      transition: all 0.2s ease;
-    }
+    /* Tablet / coarse pointer: enlarge entire board grid + hand (keep row aligned).
+       #421/#415 intent: hand tiles ≥44px — stack keeps fuller board floors. */
+    @media (pointer: coarse), (max-width: 900px) {
+      .sd-board {
+        overflow-x: auto;
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+      }
 
-    .sd-roll-btn:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 16px rgba(245, 124, 0, 0.4);
-    }
+      .sd-cell {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+      }
 
-    .sd-roll-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+      .sd-domino-horizontal {
+        width: 88px;
+        height: 44px;
+      }
 
-    .sd-dice-display {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-    }
+      .sd-domino-vertical {
+        width: 44px;
+        height: 88px;
+      }
 
-    .sd-die {
-      width: 50px;
-      height: 50px;
-      background: white;
-      border: 2px solid #333;
-      border-radius: 8px;
-      position: relative;
-      box-shadow: 0 4px 8px rgba(0,0,0,0.2);
-    }
+      .sd-pip {
+        width: 6px;
+        height: 6px;
+      }
 
-    .sd-die-pip {
-      position: absolute;
-      width: 8px;
-      height: 8px;
-      background: #111;
-      border-radius: 50%;
-      transform: translate(-50%, -50%);
-    }
+      .sd-hand-domino {
+        width: 88px;
+        height: 48px;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 6px;
+      }
 
-    .sd-dice-sum {
-      font-size: 1.5rem;
-      font-weight: bold;
-      color: #333;
-    }
+      .sd-hand-domino-playable {
+        min-height: 48px;
+        height: 48px;
+      }
 
-    .sd-status {
-      text-align: center;
-      padding: 1rem;
-      font-size: 1.2rem;
-      font-weight: 500;
-    }
+      .sd-hand {
+        max-width: 100%;
+      }
 
-    .sd-status.player1 {
-      color: ${COLORS.player1};
-    }
-
-    .sd-status.player2 {
-      color: ${COLORS.player2};
-    }
-
-    .sd-hands-container {
-      display: flex;
-      flex-direction: column;
-      gap: 1rem;
-    }
-
-    .sd-hand-label {
-      font-weight: bold;
-      margin-bottom: 0.5rem;
-    }
-
-    .sd-hand-label.player1 {
-      color: ${COLORS.player1};
-    }
-
-    .sd-hand-label.player2 {
-      color: ${COLORS.player2};
-    }
-
-    .sd-winner-banner {
-      text-align: center;
-      padding: 1.5rem;
-      font-size: 1.5rem;
-      font-weight: bold;
-      background: linear-gradient(135deg, #ffd700, #ffec8b);
-      border-radius: 12px;
-      margin: 1rem;
-      animation: sd-glow 1s ease-in-out infinite alternate;
-    }
-
-    @keyframes sd-glow {
-      from { box-shadow: 0 0 10px rgba(255,215,0,0.5); }
-      to { box-shadow: 0 0 20px rgba(255,215,0,0.8); }
-    }
-
-    .sd-pass-btn {
-      padding: 0.75rem 1.5rem;
-      background: #ff9800;
-      color: white;
-      border: none;
-      border-radius: 6px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-
-    .sd-pass-btn:hover {
-      background: #f57c00;
-    }
-
-    .sd-controls {
-      display: flex;
-      gap: 1rem;
-      justify-content: center;
-    }
-
-    @media (max-width: 768px) {
-      .sd-main-layout {
-        flex-direction: column;
-        align-items: center;
+      .sd-hand {
+        max-width: 100%;
       }
     }
-  `;
-  document.head.appendChild(style);
+
+    @media (prefers-reduced-motion: reduce) {
+      .sd-hand-domino,
+      .sd-hand-domino-playable:hover,
+      .sd-hand-domino-selected {
+        transition: none;
+        transform: none;
+      }
+
+      .sd-cell-valid:hover {
+        background: ${COLORS.validLight};
+      }
+    }
+
+    /* Chrome (.sd-game-area / controls / dice / status / winner) lives in style.css */
+  `
+  );
 }
 
 /**
  * Get player display name
  */
-export function getPlayerName(player: 'player1' | 'player2'): string {
-  return player === 'player1' ? 'Blue' : 'Red';
-}

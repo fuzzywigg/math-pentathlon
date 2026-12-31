@@ -1,15 +1,66 @@
 // Dice UI - SVG rendering with animations
 
-import { DiceType, DieRoll, RollResult, DICE_CONFIGS } from './types';
+import {
+  type DiceType,
+  type DieRoll,
+  type RollResult,
+  DICE_CONFIGS,
+} from './types';
+import { getUserReducedMotionFlag } from '../settings-flags';
+
+import { clearElement, replaceWithSafeHtml, safeHtml } from '../dom-security';
+
+/** Local check — keep core off the ui/ layer; mirrors ui/reduced-motion. */
+function dicePrefersReducedMotion(): boolean {
+  if (getUserReducedMotionFlag()) {
+    return true;
+  }
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
 
 /** Pip positions for d6 faces (normalized 0-1 coordinates) */
 const D6_PIP_POSITIONS: Record<number, [number, number][]> = {
   1: [[0.5, 0.5]],
-  2: [[0.25, 0.25], [0.75, 0.75]],
-  3: [[0.25, 0.25], [0.5, 0.5], [0.75, 0.75]],
-  4: [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]],
-  5: [[0.25, 0.25], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75], [0.75, 0.75]],
-  6: [[0.25, 0.25], [0.75, 0.25], [0.25, 0.5], [0.75, 0.5], [0.25, 0.75], [0.75, 0.75]],
+  2: [
+    [0.25, 0.25],
+    [0.75, 0.75],
+  ],
+  3: [
+    [0.25, 0.25],
+    [0.5, 0.5],
+    [0.75, 0.75],
+  ],
+  4: [
+    [0.25, 0.25],
+    [0.75, 0.25],
+    [0.25, 0.75],
+    [0.75, 0.75],
+  ],
+  5: [
+    [0.25, 0.25],
+    [0.75, 0.25],
+    [0.5, 0.5],
+    [0.25, 0.75],
+    [0.75, 0.75],
+  ],
+  6: [
+    [0.25, 0.25],
+    [0.75, 0.25],
+    [0.25, 0.5],
+    [0.75, 0.5],
+    [0.25, 0.75],
+    [0.75, 0.75],
+  ],
 };
 
 /** Create SVG element helper */
@@ -49,9 +100,21 @@ function renderD6(value: number, size: number, color: string): SVGElement {
 
   // Add gradient for 3D effect
   const defs = createSVGElement('defs');
-  const gradient = createSVGElement('linearGradient', { id: `d6-grad-${Math.random()}`, x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-  const stop1 = createSVGElement('stop', { offset: '0%', 'stop-color': 'rgba(255,255,255,0.3)' });
-  const stop2 = createSVGElement('stop', { offset: '100%', 'stop-color': 'rgba(0,0,0,0.2)' });
+  const gradient = createSVGElement('linearGradient', {
+    id: `d6-grad-${Math.random()}`,
+    x1: '0%',
+    y1: '0%',
+    x2: '100%',
+    y2: '100%',
+  });
+  const stop1 = createSVGElement('stop', {
+    offset: '0%',
+    'stop-color': 'rgba(255,255,255,0.3)',
+  });
+  const stop2 = createSVGElement('stop', {
+    offset: '100%',
+    'stop-color': 'rgba(0,0,0,0.2)',
+  });
   gradient.appendChild(stop1);
   gradient.appendChild(stop2);
   defs.appendChild(gradient);
@@ -84,7 +147,12 @@ function renderD6(value: number, size: number, color: string): SVGElement {
 }
 
 /** Render a polyhedral die (d4, d8, d10, d12, d20) - shows number */
-function renderPolyhedral(type: DiceType, value: number, size: number, color: string): SVGElement {
+function renderPolyhedral(
+  type: DiceType,
+  value: number,
+  size: number,
+  color: string
+): SVGElement {
   const svg = createSVGElement('svg', {
     width: size,
     height: size,
@@ -174,13 +242,13 @@ function renderPolyhedral(type: DiceType, value: number, size: number, color: st
 
 /** Render a single die */
 export function renderDie(die: DieRoll, size: number = 60): SVGElement {
-  const config = DICE_CONFIGS[die.type];
+  const config = DICE_CONFIGS[die.diceType];
   const color = config.color || '#2196f3';
 
-  if (die.type === 'd6') {
+  if (die.diceType === 'd6') {
     return renderD6(die.value, size, color);
   }
-  return renderPolyhedral(die.type, die.value, size, color);
+  return renderPolyhedral(die.diceType, die.value, size, color);
 }
 
 /** Create an interactive die element with click handling */
@@ -190,15 +258,17 @@ export function createInteractiveDie(
   onClick?: (die: DieRoll) => void
 ): HTMLElement {
   const wrapper = document.createElement('div');
-  wrapper.className = `die-wrapper ${die.selected ? 'selected' : ''} ${die.used ? 'used' : ''}`;
+  wrapper.className = `die-wrapper ${die.isSelected ? 'selected' : ''} ${die.isLocked ? 'used' : ''}`;
   wrapper.setAttribute('data-die-id', die.id);
 
   const svg = renderDie(die, size);
   wrapper.appendChild(svg);
 
-  if (onClick && !die.used) {
+  if (onClick && !die.isLocked) {
     wrapper.style.cursor = 'pointer';
-    wrapper.addEventListener('click', () => onClick(die));
+    wrapper.addEventListener('click', () => {
+      onClick(die);
+    });
   }
 
   return wrapper;
@@ -215,15 +285,20 @@ export function renderRollResult(
     onDieClick?: (die: DieRoll) => void;
   } = {}
 ): void {
-  const { dieSize = 60, showTotal = true, selectable = false, onDieClick } = options;
+  const {
+    dieSize = 60,
+    showTotal = true,
+    selectable = false,
+    onDieClick,
+  } = options;
 
-  container.innerHTML = '';
+  clearElement(container);
   container.className = 'dice-roll-result';
 
   const diceContainer = document.createElement('div');
   diceContainer.className = 'dice-container';
 
-  for (const die of result.dice) {
+  for (const die of result.rolls) {
     const dieEl = createInteractiveDie(
       die,
       dieSize,
@@ -237,12 +312,18 @@ export function renderRollResult(
   if (showTotal) {
     const totalEl = document.createElement('div');
     totalEl.className = 'dice-total';
-    totalEl.innerHTML = `<span class="total-label">Total:</span> <span class="total-value">${result.total}</span>`;
+    replaceWithSafeHtml(
+      totalEl,
+      safeHtml`<span class="total-label">Total:</span> <span class="total-value">${result.total}</span>`
+    );
     container.appendChild(totalEl);
   }
 }
 
-/** Animation: Roll dice with tumbling effect */
+/** Cancel handle returned by {@link animateRoll}. */
+export type AnimateRollCancel = () => void;
+
+/** Animation: Roll dice with tumbling effect (skipped / instant when reduced motion). */
 export function animateRoll(
   container: HTMLElement,
   finalResult: RollResult,
@@ -251,24 +332,80 @@ export function animateRoll(
     dieSize?: number;
     onComplete?: () => void;
   } = {}
-): void {
+): AnimateRollCancel {
   const { duration = 1000, dieSize = 60, onComplete } = options;
+  const reduceMotion = dicePrefersReducedMotion();
+  const motionDuration = reduceMotion ? 0 : duration;
 
-  container.innerHTML = '';
-  container.className = 'dice-roll-result rolling';
+  let cancelled = false;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimer = (): void => {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+      timerId = null;
+    }
+  };
+
+  const cancel: AnimateRollCancel = () => {
+    cancelled = true;
+    clearTimer();
+  };
+
+  clearElement(container);
+  container.className = 'dice-roll-result';
+
+  const finish = (): void => {
+    if (cancelled) {
+      return;
+    }
+    clearTimer();
+    container.className = 'dice-roll-result';
+    clearElement(container);
+
+    const diceContainer = document.createElement('div');
+    diceContainer.className = 'dice-container';
+    for (const die of finalResult.rolls) {
+      const wrapper = document.createElement('div');
+      wrapper.className = reduceMotion ? 'die-wrapper' : 'die-wrapper settled';
+      wrapper.appendChild(renderDie(die, dieSize));
+      diceContainer.appendChild(wrapper);
+    }
+    container.appendChild(diceContainer);
+
+    const totalEl = document.createElement('div');
+    totalEl.className = 'dice-total';
+    replaceWithSafeHtml(
+      totalEl,
+      safeHtml`<span class="total-label">Total:</span> <span class="total-value">${finalResult.total}</span>`
+    );
+    container.appendChild(totalEl);
+
+    onComplete?.();
+  };
+
+  if (motionDuration <= 0) {
+    finish();
+    return cancel;
+  }
+
+  container.classList.add('rolling');
 
   const diceContainer = document.createElement('div');
   diceContainer.className = 'dice-container';
 
   // Create dice elements for animation
   const dieElements: HTMLElement[] = [];
-  for (const die of finalResult.dice) {
+  for (const die of finalResult.rolls) {
     const wrapper = document.createElement('div');
     wrapper.className = 'die-wrapper rolling';
 
     // Start with random value
-    const config = DICE_CONFIGS[die.type];
-    const tempDie: DieRoll = { ...die, value: Math.ceil(Math.random() * config.faces) };
+    const config = DICE_CONFIGS[die.diceType];
+    const tempDie: DieRoll = {
+      ...die,
+      value: Math.ceil(Math.random() * config.faces),
+    };
     const svg = renderDie(tempDie, dieSize);
     wrapper.appendChild(svg);
 
@@ -283,44 +420,32 @@ export function animateRoll(
   const interval = 50; // Update every 50ms
 
   const animate = () => {
+    if (cancelled) {
+      return;
+    }
     const elapsed = Date.now() - startTime;
 
-    if (elapsed < duration) {
+    if (elapsed < motionDuration) {
       // Update each die with random value
       dieElements.forEach((wrapper, index) => {
-        const die = finalResult.dice[index];
-        const config = DICE_CONFIGS[die.type];
+        const die = finalResult.rolls[index]!;
+        const config = DICE_CONFIGS[die.diceType]!;
         const randomValue = Math.ceil(Math.random() * config.faces);
         const tempDie: DieRoll = { ...die, value: randomValue };
 
-        wrapper.innerHTML = '';
+        clearElement(wrapper);
         wrapper.appendChild(renderDie(tempDie, dieSize));
       });
 
-      setTimeout(animate, interval);
+      timerId = setTimeout(animate, interval);
     } else {
-      // Animation complete - show final values
-      container.classList.remove('rolling');
-      dieElements.forEach((wrapper, index) => {
-        wrapper.classList.remove('rolling');
-        wrapper.classList.add('settled');
-        wrapper.innerHTML = '';
-        wrapper.appendChild(renderDie(finalResult.dice[index], dieSize));
-      });
-
-      // Add total
-      const totalEl = document.createElement('div');
-      totalEl.className = 'dice-total';
-      totalEl.innerHTML = `<span class="total-label">Total:</span> <span class="total-value">${finalResult.total}</span>`;
-      container.appendChild(totalEl);
-
-      if (onComplete) {
-        onComplete();
-      }
+      // Prefer shared finish() so reduced-motion + rolling cleanup stay consistent (#495).
+      finish();
     }
   };
 
   animate();
+  return cancel;
 }
 
 /** Get CSS styles for dice UI */
@@ -378,6 +503,26 @@ export function getDiceStyles(): string {
       0% { transform: scale(1.2); }
       50% { transform: scale(0.95); }
       100% { transform: scale(1); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .die-wrapper.rolling,
+      .die-wrapper.settled {
+        animation: none !important;
+      }
+      .die-wrapper:hover,
+      .die-wrapper.selected {
+        transform: none;
+      }
+    }
+
+    html[data-reduced-motion='true'] .die-wrapper.rolling,
+    html[data-reduced-motion='true'] .die-wrapper.settled {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .die-wrapper:hover,
+    html[data-reduced-motion='true'] .die-wrapper.selected {
+      transform: none;
     }
 
     .dice-total {

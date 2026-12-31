@@ -1,17 +1,14 @@
 // Prime Gold Game Rules
 // Spiral board, prime pathways, and mathematical expressions
 
-import {
+import type {
   PrimeGoldState,
   BoardCell,
   DiceRoll,
   Player,
   MoveRecord,
-  CONFIG,
-  DICE_CONFIG,
-  isPrime,
-  generateExpressions,
 } from './types';
+import { CONFIG, DICE_CONFIG, isPrime, generateExpressions } from './types';
 
 // =============================================================================
 // Board Creation - Spiral Pattern
@@ -28,7 +25,9 @@ function createBoard(): Map<string, BoardCell> {
   const center = Math.floor(size / 2);
 
   // Generate spiral pattern
-  const values: number[][] = Array.from({ length: size }, () => Array(size).fill(0));
+  const values: number[][] = Array.from({ length: size }, () =>
+    Array(size).fill(0)
+  );
 
   let value = 1;
   let row = center;
@@ -40,13 +39,15 @@ function createBoard(): Map<string, BoardCell> {
 
   // Fill in spiral
   while (value <= size * size) {
-    values[row][col] = value;
+    // ratchet: spiral stays inside the dense size×size values grid.
+    values[row]![col] = value;
     value++;
     stepCount++;
 
     // Move in current direction
-    const dx = [1, 0, -1, 0][direction];
-    const dy = [0, 1, 0, -1][direction];
+    // ratchet: direction is always 0..3; literal tuples are length 4.
+    const dx = [1, 0, -1, 0][direction]!;
+    const dy = [0, 1, 0, -1][direction]!;
     col += dx;
     row += dy;
 
@@ -65,7 +66,8 @@ function createBoard(): Map<string, BoardCell> {
   // Create cells
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
-      const val = values[r][c];
+      // ratchet: values is a dense size×size grid filled above.
+      const val = values[r]![c]!;
       if (val > 0) {
         cells.set(`${r},${c}`, {
           row: r,
@@ -85,7 +87,10 @@ function createBoard(): Map<string, BoardCell> {
 /**
  * Find cell by value
  */
-export function findCellByValue(state: PrimeGoldState, value: number): BoardCell | null {
+export function findCellByValue(
+  state: PrimeGoldState,
+  value: number
+): BoardCell | null {
   for (const cell of state.cells.values()) {
     if (cell.value === value) {
       return cell;
@@ -131,9 +136,12 @@ export function rollDice(state: PrimeGoldState): PrimeGoldState {
   if (state.phase !== 'rolling') return state;
 
   const diceRoll: DiceRoll = {
-    die1: Math.floor(Math.random() * DICE_CONFIG.die1.max) + DICE_CONFIG.die1.min,
-    die2: Math.floor(Math.random() * DICE_CONFIG.die2.max) + DICE_CONFIG.die2.min,
-    die3: Math.floor(Math.random() * DICE_CONFIG.die3.max) + DICE_CONFIG.die3.min,
+    die1:
+      Math.floor(Math.random() * DICE_CONFIG.die1.max) + DICE_CONFIG.die1.min,
+    die2:
+      Math.floor(Math.random() * DICE_CONFIG.die2.max) + DICE_CONFIG.die2.min,
+    die3:
+      Math.floor(Math.random() * DICE_CONFIG.die3.max) + DICE_CONFIG.die3.min,
   };
 
   return {
@@ -150,7 +158,9 @@ export function rollDice(state: PrimeGoldState): PrimeGoldState {
 /**
  * Get all valid placement values given current dice
  */
-export function getValidPlacements(state: PrimeGoldState): { value: number; expr: string }[] {
+export function getValidPlacements(
+  state: PrimeGoldState
+): { value: number; expr: string }[] {
   if (!state.diceRoll || state.phase !== 'placing') return [];
 
   const expressions = generateExpressions(
@@ -237,7 +247,8 @@ export function placeChip(
     else if (p2Veins > p1Veins) winner = 'player2';
   }
 
-  const nextPlayer: Player = state.currentPlayer === 'player1' ? 'player2' : 'player1';
+  const nextPlayer: Player =
+    state.currentPlayer === 'player1' ? 'player2' : 'player1';
 
   return {
     ...state,
@@ -255,53 +266,74 @@ export function placeChip(
   };
 }
 
-/**
- * Count diagonal prime veins for a player
- */
-function countPrimeVeins(cells: Map<string, BoardCell>, player: Player): number {
-  const size = CONFIG.BOARD_SIZE;
-  let veins = 0;
+export type VeinCell = { row: number; col: number; value: number };
 
-  // Check all diagonals (both directions)
+/**
+ * Diagonal prime-vein segments for a player (view/highlight helper).
+ * Same scoring definition as {@link countPrimeVeins}: consecutive owned primes
+ * on a diagonal with length ≥ CONFIG.MIN_VEIN_LENGTH.
+ */
+export function getPrimeVeinSegments(
+  cells: Map<string, BoardCell>,
+  player: Player
+): VeinCell[][] {
+  const size = CONFIG.BOARD_SIZE;
+  const segments: VeinCell[][] = [];
+
+  const flush = (run: VeinCell[]) => {
+    if (run.length >= CONFIG.MIN_VEIN_LENGTH) {
+      segments.push(run.slice());
+    }
+    run.length = 0;
+  };
+
   // Top-left to bottom-right diagonals
   for (let start = -(size - 1); start < size; start++) {
-    let count = 0;
+    const run: VeinCell[] = [];
     for (let i = 0; i < size; i++) {
       const row = i;
       const col = start + i;
       if (col >= 0 && col < size) {
         const cell = cells.get(`${row},${col}`);
         if (cell && cell.isPrime && cell.owner === player) {
-          count++;
+          run.push({ row, col, value: cell.value });
         } else {
-          if (count >= CONFIG.MIN_VEIN_LENGTH) veins++;
-          count = 0;
+          flush(run);
         }
       }
     }
-    if (count >= CONFIG.MIN_VEIN_LENGTH) veins++;
+    flush(run);
   }
 
   // Top-right to bottom-left diagonals
   for (let start = 0; start < 2 * size - 1; start++) {
-    let count = 0;
+    const run: VeinCell[] = [];
     for (let i = 0; i < size; i++) {
       const row = i;
       const col = start - i;
       if (col >= 0 && col < size) {
         const cell = cells.get(`${row},${col}`);
         if (cell && cell.isPrime && cell.owner === player) {
-          count++;
+          run.push({ row, col, value: cell.value });
         } else {
-          if (count >= CONFIG.MIN_VEIN_LENGTH) veins++;
-          count = 0;
+          flush(run);
         }
       }
     }
-    if (count >= CONFIG.MIN_VEIN_LENGTH) veins++;
+    flush(run);
   }
 
-  return veins;
+  return segments;
+}
+
+/**
+ * Count diagonal prime veins for a player
+ */
+function countPrimeVeins(
+  cells: Map<string, BoardCell>,
+  player: Player
+): number {
+  return getPrimeVeinSegments(cells, player).length;
 }
 
 // =============================================================================
@@ -314,7 +346,8 @@ function countPrimeVeins(cells: Map<string, BoardCell>, player: Player): number 
 export function passTurn(state: PrimeGoldState): PrimeGoldState {
   if (state.phase === 'gameOver') return state;
 
-  const nextPlayer: Player = state.currentPlayer === 'player1' ? 'player2' : 'player1';
+  const nextPlayer: Player =
+    state.currentPlayer === 'player1' ? 'player2' : 'player1';
 
   return {
     ...state,

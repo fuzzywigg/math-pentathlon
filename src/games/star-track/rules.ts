@@ -1,27 +1,31 @@
 // Star Track Game Rules
 
-import {
-  StarTrackGameState,
-  Player,
-  TRACK_LENGTH,
-  getOpponent,
-  getPlayerPosition,
-} from './types';
+import type { StarTrackGameState, Player } from './types';
+import { TRACK_LENGTH, getOpponent, getPlayerPosition } from './types';
+
+// Determine winner by position when the bucket runs out
+function determineWinnerByPosition(state: StarTrackGameState): Player | null {
+  if (state.player1Position > state.player2Position) return 'player1';
+  if (state.player2Position > state.player1Position) return 'player2';
+  return null; // draw
+}
 
 // Draw two chains from the bucket
 export function drawChains(state: StarTrackGameState): StarTrackGameState {
   if (state.phase !== 'drawChains') return state;
+
   if (state.chainBucket.length < 2) {
-    // Not enough chains - refill bucket (in a real game, might end differently)
-    // For simplicity, just end game as draw or continue with what's available
-    if (state.chainBucket.length === 0) {
-      return state;
-    }
+    // Not enough chains to offer a real choice — end the game
+    return {
+      ...state,
+      phase: 'gameOver',
+      winner: determineWinnerByPosition(state),
+    };
   }
 
   const newBucket = [...state.chainBucket];
   const chain1 = newBucket.pop()!;
-  const chain2 = newBucket.length > 0 ? newBucket.pop()! : chain1;
+  const chain2 = newBucket.pop()!;
 
   return {
     ...state,
@@ -47,7 +51,10 @@ export function selectChain(
 
   // Calculate new position
   const currentPosition = getPlayerPosition(state, state.currentPlayer);
-  const newPosition = Math.min(currentPosition + selectedChain.length, TRACK_LENGTH);
+  const newPosition = Math.min(
+    currentPosition + selectedChain.length,
+    TRACK_LENGTH
+  );
 
   // Check for winner
   const isWinner = newPosition >= TRACK_LENGTH;
@@ -74,7 +81,9 @@ export function selectChain(
     moveHistory: [...state.moveHistory, move],
     winner: isWinner ? state.currentPlayer : null,
     phase: isWinner ? 'gameOver' : 'drawChains',
-    currentPlayer: isWinner ? state.currentPlayer : getOpponent(state.currentPlayer),
+    currentPlayer: isWinner
+      ? state.currentPlayer
+      : getOpponent(state.currentPlayer),
   };
 
   return newState;
@@ -83,6 +92,21 @@ export function selectChain(
 // Check if game is over
 export function isGameOver(state: StarTrackGameState): boolean {
   return state.phase === 'gameOver' || state.winner !== null;
+}
+
+/**
+ * Landing space if the current player used the drawn chain at `chainIndex`.
+ * View layers use this for move-target highlights (no duplicated move math).
+ */
+export function getChainLandingSpace(
+  state: StarTrackGameState,
+  chainIndex: 0 | 1
+): number | null {
+  if (state.phase !== 'selectChain' || !state.drawnChains) return null;
+  const chain = state.drawnChains[chainIndex];
+  if (!chain) return null;
+  const current = getPlayerPosition(state, state.currentPlayer);
+  return Math.min(current + chain.length, TRACK_LENGTH);
 }
 
 // Get the player's progress as a percentage
@@ -101,6 +125,7 @@ export function getPhaseMessage(state: StarTrackGameState): string {
     case 'selectChain':
       return `${playerName}: Choose a chain to move`;
     case 'gameOver': {
+      if (!state.winner) return `It's a draw! All chains exhausted.`;
       const winnerName = state.winner === 'player1' ? 'Blue' : 'Red';
       return `${winnerName} wins!`;
     }

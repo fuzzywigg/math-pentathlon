@@ -3,10 +3,16 @@
 
 import { navigate } from '../core/router';
 import {
-  Graph,
-  GraphBoard,
-  NodeId,
-  NodeState,
+  clearElement,
+  replaceWithSafeHtml,
+  safeHtml,
+} from '../core/dom-security';
+
+import {
+  type Graph,
+  type GraphBoard,
+  type NodeId,
+  type NodeState,
   createGridGraph,
   createCircularGraph,
   createStarGraph,
@@ -32,6 +38,7 @@ import {
 export function renderGraphDemo(container: HTMLElement): void {
   injectGraphStyles();
 
+  // trusted constant markup
   container.innerHTML = `
     <header class="game-header">
       <button id="back-btn" class="back-button" aria-label="Back to home">← Back</button>
@@ -256,7 +263,9 @@ export function renderGraphDemo(container: HTMLElement): void {
   // Wire up back button
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
-    backBtn.addEventListener('click', () => navigate('/'));
+    backBtn.addEventListener('click', () => {
+      navigate('/');
+    });
   }
 
   // Initialize sections
@@ -273,10 +282,15 @@ function initTemplateSection(): void {
   let currentGraph: Graph = createGridGraph(4, 4);
 
   function renderCurrentGraph(): void {
-    if (!graphContainer || !infoContainer) return;
+    if (!graphContainer || !infoContainer) {
+      return;
+    }
 
-    graphContainer.innerHTML = '';
-    const svg = renderGraph(currentGraph, undefined, { nodeRadius: 18, showLabels: true });
+    clearElement(graphContainer);
+    const svg = renderGraph(currentGraph, undefined, {
+      nodeRadius: 18,
+      showLabels: true,
+    });
     graphContainer.appendChild(svg);
 
     // Show graph info
@@ -285,17 +299,22 @@ function initTemplateSection(): void {
     const connected = isConnected(currentGraph);
     const components = findComponents(currentGraph);
 
-    infoContainer.innerHTML = `
+    replaceWithSafeHtml(
+      infoContainer,
+      safeHtml`
       <strong>Nodes:</strong> ${nodeCount} |
       <strong>Edges:</strong> ${edgeCount} |
       <strong>Connected:</strong> ${connected ? 'Yes' : 'No'} |
       <strong>Components:</strong> ${components.length}
-    `;
+    `
+    );
   }
 
   templateBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      templateBtns.forEach((b) => b.classList.remove('selected'));
+      templateBtns.forEach((b) => {
+        b.classList.remove('selected');
+      });
       btn.classList.add('selected');
 
       const template = (btn as HTMLElement).dataset.template;
@@ -319,6 +338,8 @@ function initTemplateSection(): void {
         case 'complete':
           currentGraph = createCompleteGraph(5, 100);
           break;
+        default:
+          break;
       }
 
       renderCurrentGraph();
@@ -340,9 +361,11 @@ function initPathfindingSection(): void {
   let svg: SVGSVGElement | null = null;
 
   function render(): void {
-    if (!graphContainer) return;
+    if (!graphContainer) {
+      return;
+    }
 
-    graphContainer.innerHTML = '';
+    clearElement(graphContainer);
 
     const nodeStates = new Map<NodeId, NodeState>();
 
@@ -359,10 +382,14 @@ function initPathfindingSection(): void {
     // Add click handlers
     svg.querySelectorAll('.graph-node').forEach((node) => {
       const nodeId = (node as SVGElement).dataset.nodeId;
-      if (!nodeId) return;
+      if (!nodeId) {
+        return;
+      }
 
       (node as SVGElement).style.cursor = 'pointer';
-      node.addEventListener('click', () => handleNodeClick(nodeId));
+      node.addEventListener('click', () => {
+        handleNodeClick(nodeId);
+      });
     });
 
     // Show path if both nodes selected
@@ -373,14 +400,18 @@ function initPathfindingSection(): void {
         highlightPath(svg, result.path, '#4caf50');
 
         if (resultEl) {
-          resultEl.innerHTML = `
+          replaceWithSafeHtml(
+            resultEl,
+            safeHtml`
             <strong>Path found!</strong><br>
             Distance: ${result.distance} steps<br>
             Path: ${result.path.join(' → ')}
-          `;
+          `
+          );
         }
       } else {
         if (resultEl) {
+          // trusted constant markup
           resultEl.innerHTML = '<strong>No path found</strong>';
         }
       }
@@ -390,16 +421,24 @@ function initPathfindingSection(): void {
   function handleNodeClick(nodeId: NodeId): void {
     if (!startNode) {
       startNode = nodeId;
-      if (statusEl) statusEl.textContent = `Start: ${nodeId} - Click another node for end point`;
+      if (statusEl) {
+        statusEl.textContent = `Start: ${nodeId} - Click another node for end point`;
+      }
     } else if (!endNode && nodeId !== startNode) {
       endNode = nodeId;
-      if (statusEl) statusEl.textContent = `Path from ${startNode} to ${endNode}`;
+      if (statusEl) {
+        statusEl.textContent = `Path from ${startNode} to ${endNode}`;
+      }
     } else {
       // Reset and start new selection
       startNode = nodeId;
       endNode = null;
-      if (statusEl) statusEl.textContent = `Start: ${nodeId} - Click another node for end point`;
-      if (resultEl) resultEl.innerHTML = '';
+      if (statusEl) {
+        statusEl.textContent = `Start: ${nodeId} - Click another node for end point`;
+      }
+      if (resultEl) {
+        clearElement(resultEl);
+      }
     }
 
     render();
@@ -408,8 +447,12 @@ function initPathfindingSection(): void {
   clearBtn?.addEventListener('click', () => {
     startNode = null;
     endNode = null;
-    if (statusEl) statusEl.textContent = 'Click a node to set start point';
-    if (resultEl) resultEl.innerHTML = '';
+    if (statusEl) {
+      statusEl.textContent = 'Click a node to set start point';
+    }
+    if (resultEl) {
+      clearElement(resultEl);
+    }
     render();
   });
 
@@ -433,9 +476,11 @@ function initGameSection(): void {
   }
 
   function render(): void {
-    if (!graphContainer) return;
+    if (!graphContainer) {
+      return;
+    }
 
-    graphContainer.innerHTML = '';
+    clearElement(graphContainer);
 
     const board: GraphBoard = { graph, nodeStates };
 
@@ -457,7 +502,9 @@ function initGameSection(): void {
   }
 
   function updateAnalysis(): void {
-    if (!analysisContainer) return;
+    if (!analysisContainer) {
+      return;
+    }
 
     const board: GraphBoard = { graph, nodeStates };
 
@@ -465,8 +512,12 @@ function initGameSection(): void {
     let p1Count = 0;
     let p2Count = 0;
     nodeStates.forEach((state) => {
-      if (state.owner === 1) p1Count++;
-      if (state.owner === 2) p2Count++;
+      if (state.owner === 1) {
+        p1Count++;
+      }
+      if (state.owner === 2) {
+        p2Count++;
+      }
     });
 
     // Find regions
@@ -487,32 +538,58 @@ function initGameSection(): void {
     const p1Connects = playerConnectsSets(board, 1, topEdge, bottomEdge);
     const p2Connects = playerConnectsSets(board, 2, topEdge, bottomEdge);
 
-    analysisContainer.innerHTML = `
+    const p1ConnectEl = p1Connects
+      ? (() => {
+          const el = document.createElement('div');
+          el.style.color = '#4caf50';
+          el.textContent = 'Connects edges!';
+          return el;
+        })()
+      : null;
+    const p2ConnectEl = p2Connects
+      ? (() => {
+          const el = document.createElement('div');
+          el.style.color = '#4caf50';
+          el.textContent = 'Connects edges!';
+          return el;
+        })()
+      : null;
+
+    replaceWithSafeHtml(
+      analysisContainer,
+      safeHtml`
       <div class="analysis-card">
         <h4>Player 1 (Blue)</h4>
         <div class="value">${p1Count} nodes</div>
         <div>${p1Regions.length} region(s)</div>
-        ${p1Connects ? '<div style="color: #4caf50;">Connects edges!</div>' : ''}
+        ${p1ConnectEl}
       </div>
       <div class="analysis-card">
         <h4>Player 2 (Red)</h4>
         <div class="value">${p2Count} nodes</div>
         <div>${p2Regions.length} region(s)</div>
-        ${p2Connects ? '<div style="color: #4caf50;">Connects edges!</div>' : ''}
+        ${p2ConnectEl}
       </div>
       <div class="analysis-card">
         <h4>Board Status</h4>
         <div class="value">${graph.nodes.size - p1Count - p2Count} empty</div>
         <div>Total: ${graph.nodes.size} nodes</div>
       </div>
-    `;
+    `
+    );
   }
 
   playerBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      playerBtns.forEach((b) => b.classList.remove('selected'));
+      playerBtns.forEach((b) => {
+        b.classList.remove('selected');
+      });
       btn.classList.add('selected');
-      currentPlayer = parseInt((btn as HTMLElement).dataset.player!, 10);
+      const playerAttr = (btn as HTMLElement).dataset.player;
+      if (playerAttr === undefined) {
+        return;
+      }
+      currentPlayer = parseInt(playerAttr, 10);
     });
   });
 

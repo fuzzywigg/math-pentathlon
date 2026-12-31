@@ -2,19 +2,43 @@
 // SVG-based rendering for nodes, edges, and interactive elements
 
 import {
-  Graph,
-  GraphBoard,
-  NodeId,
-  GraphRenderConfig,
+  type Graph,
+  type GraphBoard,
+  type NodeId,
+  type GraphRenderConfig,
+  type NodeState,
   DEFAULT_GRAPH_CONFIG,
-  NodeState,
 } from './types';
 import { getNeighbors } from './algorithms';
+import { getUserReducedMotionFlag } from '../settings-flags';
+
+/** Local check — keep core off the ui/ layer; mirrors ui/reduced-motion. */
+function graphPrefersReducedMotion(): boolean {
+  if (getUserReducedMotionFlag()) {
+    return true;
+  }
+  if (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Calculate the bounding box of all nodes
  */
-function getBounds(graph: Graph): { minX: number; minY: number; maxX: number; maxY: number } {
+function getBounds(graph: Graph): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+} {
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -41,8 +65,10 @@ export function renderGraph(
   const cfg = { ...DEFAULT_GRAPH_CONFIG, ...config };
   const bounds = getBounds(graph);
 
-  const width = bounds.maxX - bounds.minX + cfg.padding * 2 + cfg.nodeRadius * 2;
-  const height = bounds.maxY - bounds.minY + cfg.padding * 2 + cfg.nodeRadius * 2;
+  const width =
+    bounds.maxX - bounds.minX + cfg.padding * 2 + cfg.nodeRadius * 2;
+  const height =
+    bounds.maxY - bounds.minY + cfg.padding * 2 + cfg.nodeRadius * 2;
   const offsetX = -bounds.minX + cfg.padding + cfg.nodeRadius;
   const offsetY = -bounds.minY + cfg.padding + cfg.nodeRadius;
 
@@ -53,13 +79,18 @@ export function renderGraph(
   svg.classList.add('graph-view');
 
   // Render edges first (behind nodes)
-  const edgesGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const edgesGroup = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'g'
+  );
   edgesGroup.classList.add('edges');
 
   for (const edge of graph.edges) {
     const fromNode = graph.nodes.get(edge.from);
     const toNode = graph.nodes.get(edge.to);
-    if (!fromNode || !toNode) continue;
+    if (!fromNode || !toNode) {
+      continue;
+    }
 
     const x1 = fromNode.position.x + offsetX;
     const y1 = fromNode.position.y + offsetY;
@@ -84,7 +115,10 @@ export function renderGraph(
       const midX = (x1 + x2) / 2;
       const midY = (y1 + y2) / 2;
 
-      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      const text = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'text'
+      );
       text.setAttribute('x', String(midX));
       text.setAttribute('y', String(midY));
       text.setAttribute('text-anchor', 'middle');
@@ -100,7 +134,10 @@ export function renderGraph(
   svg.appendChild(edgesGroup);
 
   // Render nodes
-  const nodesGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const nodesGroup = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'g'
+  );
   nodesGroup.classList.add('nodes');
 
   graph.nodes.forEach((node, nodeId) => {
@@ -121,7 +158,10 @@ export function renderGraph(
     }
 
     // Node circle
-    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    const circle = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'circle'
+    );
     circle.setAttribute('cx', String(x));
     circle.setAttribute('cy', String(y));
     circle.setAttribute('r', String(cfg.nodeRadius));
@@ -139,7 +179,10 @@ export function renderGraph(
 
     // Node label
     if (cfg.showLabels && node.label) {
-      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      const text = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'text'
+      );
       text.setAttribute('x', String(x));
       text.setAttribute('y', String(y));
       text.setAttribute('text-anchor', 'middle');
@@ -155,7 +198,10 @@ export function renderGraph(
 
     // Value indicator
     if (state?.value !== undefined) {
-      const valueText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      const valueText = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'text'
+      );
       valueText.setAttribute('x', String(x));
       valueText.setAttribute('y', String(y + cfg.nodeRadius + 14));
       valueText.setAttribute('text-anchor', 'middle');
@@ -192,11 +238,19 @@ export function createInteractiveGraph(
   const nodes = svg.querySelectorAll('.graph-node');
   nodes.forEach((node) => {
     const nodeId = (node as SVGElement).dataset.nodeId;
-    if (!nodeId) return;
+    if (!nodeId) {
+      return;
+    }
 
-    node.addEventListener('click', () => onNodeClick(nodeId));
-    node.addEventListener('mouseenter', () => onNodeHover(nodeId));
-    node.addEventListener('mouseleave', () => onNodeHover(null));
+    node.addEventListener('click', () => {
+      onNodeClick(nodeId);
+    });
+    node.addEventListener('mouseenter', () => {
+      onNodeHover(nodeId);
+    });
+    node.addEventListener('mouseleave', () => {
+      onNodeHover(null);
+    });
 
     (node as SVGElement).style.cursor = 'pointer';
   });
@@ -217,7 +271,8 @@ export function highlightPath(
     const from = path[i];
     const to = path[i + 1];
 
-    const edge = svg.querySelector(`line[data-from="${from}"][data-to="${to}"]`) ||
+    const edge =
+      svg.querySelector(`line[data-from="${from}"][data-to="${to}"]`) ||
       svg.querySelector(`line[data-from="${to}"][data-to="${from}"]`);
 
     if (edge) {
@@ -239,7 +294,10 @@ export function highlightPath(
 /**
  * Clear all highlights from graph
  */
-export function clearHighlights(svg: SVGSVGElement, config: Partial<GraphRenderConfig> = {}): void {
+export function clearHighlights(
+  svg: SVGSVGElement,
+  config: Partial<GraphRenderConfig> = {}
+): void {
   const cfg = { ...DEFAULT_GRAPH_CONFIG, ...config };
 
   // Reset edges
@@ -283,28 +341,67 @@ export function showValidMoves(
   }
 }
 
+/** Cancel handle for {@link animateMove}. */
+type AnimateMoveCancel = () => void;
+
 /**
- * Animate a move along a path
+ * Animate a move along a path.
+ * Returns a promise (awaitable) plus a cancel() that drops pending rAF frames.
+ * The promise itself is thenable so existing `await animateMove(...)` callers
+ * keep working.
  */
 export function animateMove(
   svg: SVGSVGElement,
   path: NodeId[],
   graph: Graph,
   duration: number = 500
-): Promise<void> {
-  return new Promise((resolve) => {
+): Promise<void> & { cancel: AnimateMoveCancel } {
+  // Decorative path marker only — skip motion under reduced-motion (no AI timing).
+  const effectiveDuration = graphPrefersReducedMotion() ? 0 : duration;
+  let cancelled = false;
+  let rafId = 0;
+  let settled = false;
+  let marker: SVGCircleElement | null = null;
+  let resolvePromise: (() => void) | null = null;
+
+  const settle = (): void => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+    }
+    rafId = 0;
+    marker?.remove();
+    marker = null;
+    resolvePromise?.();
+    resolvePromise = null;
+  };
+
+  const cancel: AnimateMoveCancel = () => {
+    cancelled = true;
+    settle();
+  };
+
+  const promise = new Promise<void>((resolve) => {
+    resolvePromise = resolve;
     if (path.length < 2) {
-      resolve();
+      settle();
       return;
     }
 
     // Create animated marker
-    const marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     marker.setAttribute('r', '10');
     marker.setAttribute('fill', '#ff9800');
     marker.setAttribute('stroke', '#f57c00');
     marker.setAttribute('stroke-width', '2');
     svg.appendChild(marker);
+
+    const finish = (): void => {
+      settle();
+    };
 
     const bounds = svg.viewBox.baseVal;
     const offsetX = bounds.x;
@@ -312,17 +409,28 @@ export function animateMove(
 
     let currentStep = 0;
     const totalSteps = path.length - 1;
-    const stepDuration = duration / totalSteps;
+    const stepDuration =
+      effectiveDuration <= 0 ? 0 : effectiveDuration / totalSteps;
 
     function animateStep(): void {
+      if (cancelled) {
+        finish();
+        return;
+      }
       if (currentStep >= totalSteps) {
-        marker.remove();
-        resolve();
+        finish();
         return;
       }
 
-      const fromNode = graph.nodes.get(path[currentStep]);
-      const toNode = graph.nodes.get(path[currentStep + 1]);
+      const fromId = path[currentStep];
+      const toId = path[currentStep + 1];
+      if (fromId === undefined || toId === undefined) {
+        currentStep++;
+        animateStep();
+        return;
+      }
+      const fromNode = graph.nodes.get(fromId);
+      const toNode = graph.nodes.get(toId);
 
       if (!fromNode || !toNode) {
         currentStep++;
@@ -335,34 +443,47 @@ export function animateMove(
       const endX = toNode.position.x - offsetX + 40;
       const endY = toNode.position.y - offsetY + 40;
 
-      marker.setAttribute('cx', String(startX));
-      marker.setAttribute('cy', String(startY));
+      if (!marker) {
+        finish();
+        return;
+      }
+      // Narrow to a local non-null binding for nested rAF closures.
+      const liveMarker: SVGCircleElement = marker;
+
+      liveMarker.setAttribute('cx', String(startX));
+      liveMarker.setAttribute('cy', String(startY));
 
       const startTime = performance.now();
 
       function animate(currentTime: number): void {
+        if (cancelled) {
+          finish();
+          return;
+        }
         const elapsed = currentTime - startTime;
         const progress = Math.min(elapsed / stepDuration, 1);
 
         const x = startX + (endX - startX) * progress;
         const y = startY + (endY - startY) * progress;
 
-        marker.setAttribute('cx', String(x));
-        marker.setAttribute('cy', String(y));
+        liveMarker.setAttribute('cx', String(x));
+        liveMarker.setAttribute('cy', String(y));
 
         if (progress < 1) {
-          requestAnimationFrame(animate);
+          rafId = requestAnimationFrame(animate);
         } else {
           currentStep++;
           animateStep();
         }
       }
 
-      requestAnimationFrame(animate);
+      rafId = requestAnimationFrame(animate);
     }
 
     animateStep();
   });
+
+  return Object.assign(promise, { cancel });
 }
 
 /**
@@ -370,7 +491,9 @@ export function animateMove(
  */
 export function injectGraphStyles(): void {
   const styleId = 'graph-styles';
-  if (document.getElementById(styleId)) return;
+  if (document.getElementById(styleId)) {
+    return;
+  }
 
   const style = document.createElement('style');
   style.id = styleId;
@@ -403,6 +526,24 @@ export function injectGraphStyles(): void {
 
     .graph-container {
       user-select: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .graph-node.highlighted {
+        animation: none !important;
+      }
+      .graph-node,
+      .edges line {
+        transition: none !important;
+      }
+    }
+
+    html[data-reduced-motion='true'] .graph-node.highlighted {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .graph-node,
+    html[data-reduced-motion='true'] .edges line {
+      transition: none !important;
     }
   `;
 

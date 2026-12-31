@@ -1,7 +1,7 @@
 // Expression Evaluator
 // Parsing, tokenizing, and evaluating mathematical expressions
 
-import {
+import type {
   ExpressionToken,
   ExpressionNode,
   EvaluationResult,
@@ -28,7 +28,7 @@ export function tokenize(expression: string): ExpressionToken[] {
   let i = 0;
 
   while (i < expression.length) {
-    const char = expression[i];
+    const char = expression[i]!;
 
     // Skip whitespace
     if (/\s/.test(char)) {
@@ -37,10 +37,13 @@ export function tokenize(expression: string): ExpressionToken[] {
     }
 
     // Numbers (including decimals)
-    if (/[0-9]/.test(char) || (char === '.' && /[0-9]/.test(expression[i + 1] ?? ''))) {
+    if (
+      /[0-9]/.test(char) ||
+      (char === '.' && /[0-9]/.test(expression[i + 1] ?? ''))
+    ) {
       let numStr = '';
-      while (i < expression.length && /[0-9.]/.test(expression[i])) {
-        numStr += expression[i];
+      while (i < expression.length && /[0-9.]/.test(expression[i]!)) {
+        numStr += expression[i]!;
         i++;
       }
       tokens.push({ type: 'number', value: parseFloat(numStr) });
@@ -51,7 +54,10 @@ export function tokenize(expression: string): ExpressionToken[] {
     if (['+', '-', '*', '/', '^', '=', '<', '>'].includes(char)) {
       // Check for ≤ or ≥ (<=, >=)
       if ((char === '<' || char === '>') && expression[i + 1] === '=') {
-        tokens.push({ type: 'operator', value: (char === '<' ? '≤' : '≥') as Operator });
+        tokens.push({
+          type: 'operator',
+          value: (char === '<' ? '≤' : '≥') as Operator,
+        });
         i += 2;
         continue;
       }
@@ -63,9 +69,13 @@ export function tokenize(expression: string): ExpressionToken[] {
     // Unicode operators
     if (['≤', '≥', '×', '÷'].includes(char)) {
       let op: Operator;
-      if (char === '×') op = '*';
-      else if (char === '÷') op = '/';
-      else op = char as Operator;
+      if (char === '×') {
+        op = '*';
+      } else if (char === '÷') {
+        op = '/';
+      } else {
+        op = char as Operator;
+      }
       tokens.push({ type: 'operator', value: op });
       i++;
       continue;
@@ -86,8 +96,8 @@ export function tokenize(expression: string): ExpressionToken[] {
     // Variables (letters)
     if (/[a-zA-Z]/.test(char)) {
       let name = '';
-      while (i < expression.length && /[a-zA-Z0-9_]/.test(expression[i])) {
-        name += expression[i];
+      while (i < expression.length && /[a-zA-Z0-9_]/.test(expression[i]!)) {
+        name += expression[i]!;
         i++;
       }
       tokens.push({ type: 'variable', name });
@@ -116,7 +126,7 @@ export function parse(tokens: ExpressionToken[]): ExpressionNode {
   }
 
   function consume(): ExpressionToken {
-    return tokens[pos++];
+    return tokens[pos++]!;
   }
 
   function parseExpression(): ExpressionNode {
@@ -126,7 +136,10 @@ export function parse(tokens: ExpressionToken[]): ExpressionNode {
   function parseAdditive(): ExpressionNode {
     let left = parseMultiplicative();
 
-    while (peek()?.type === 'operator' && ['+', '-'].includes((peek() as { value: Operator }).value)) {
+    while (
+      peek()?.type === 'operator' &&
+      ['+', '-'].includes((peek() as { value: Operator }).value)
+    ) {
       const op = (consume() as { type: 'operator'; value: Operator }).value;
       const right = parseMultiplicative();
       left = { type: 'binary', operator: op, left, right };
@@ -138,7 +151,10 @@ export function parse(tokens: ExpressionToken[]): ExpressionNode {
   function parseMultiplicative(): ExpressionNode {
     let left = parsePower();
 
-    while (peek()?.type === 'operator' && ['*', '/'].includes((peek() as { value: Operator }).value)) {
+    while (
+      peek()?.type === 'operator' &&
+      ['*', '/'].includes((peek() as { value: Operator }).value)
+    ) {
       const op = (consume() as { type: 'operator'; value: Operator }).value;
       const right = parsePower();
       left = { type: 'binary', operator: op, left, right };
@@ -148,19 +164,26 @@ export function parse(tokens: ExpressionToken[]): ExpressionNode {
   }
 
   function parsePower(): ExpressionNode {
-    let left = parseUnary();
+    const left = parseUnary();
 
-    while (peek()?.type === 'operator' && (peek() as { value: Operator }).value === '^') {
+    // Exponentiation is right-associative: 2^3^2 === 2^(3^2) === 512.
+    if (
+      peek()?.type === 'operator' &&
+      (peek() as { value: Operator }).value === '^'
+    ) {
       consume();
-      const right = parseUnary();
-      left = { type: 'binary', operator: '^', left, right };
+      const right = parsePower();
+      return { type: 'binary', operator: '^', left, right };
     }
 
     return left;
   }
 
   function parseUnary(): ExpressionNode {
-    if (peek()?.type === 'operator' && (peek() as { value: Operator }).value === '-') {
+    if (
+      peek()?.type === 'operator' &&
+      (peek() as { value: Operator }).value === '-'
+    ) {
       consume();
       const operand = parseUnary();
       return { type: 'unary', operator: '-', operand };
@@ -214,7 +237,10 @@ export function parse(tokens: ExpressionToken[]): ExpressionNode {
 /**
  * Evaluate an AST node
  */
-export function evaluateNode(node: ExpressionNode, variables?: VariableMap): number {
+export function evaluateNode(
+  node: ExpressionNode,
+  variables?: VariableMap
+): number {
   switch (node.type) {
     case 'number':
       return node.value;
@@ -242,7 +268,9 @@ export function evaluateNode(node: ExpressionNode, variables?: VariableMap): num
         case '*':
           return left * right;
         case '/':
-          if (right === 0) throw new Error('Division by zero');
+          if (right === 0) {
+            throw new Error('Division by zero');
+          }
           return left / right;
         case '^':
           return Math.pow(left, right);
@@ -250,13 +278,20 @@ export function evaluateNode(node: ExpressionNode, variables?: VariableMap): num
           throw new Error(`Unknown operator: ${node.operator}`);
       }
     }
+    default: {
+      const _exhaustive: never = node;
+      return _exhaustive;
+    }
   }
 }
 
 /**
  * Evaluate a string expression
  */
-export function evaluate(expression: string, variables?: VariableMap): EvaluationResult {
+export function evaluate(
+  expression: string,
+  variables?: VariableMap
+): EvaluationResult {
   try {
     const tokens = tokenize(expression);
     if (tokens.length === 0) {
@@ -347,9 +382,21 @@ export function validateSlots(slots: ExpressionSlot[]): ExpressionValidation {
     const result = evaluate(exprStr);
 
     if (result.success) {
-      return { isValid: true, canEvaluate: true, result: result.value, errors: [] };
+      const validation: ExpressionValidation = {
+        isValid: true,
+        canEvaluate: true,
+        errors: [],
+      };
+      if (result.value !== undefined) {
+        validation.result = result.value;
+      }
+      return validation;
     } else {
-      return { isValid: true, canEvaluate: false, errors: [result.error ?? 'Evaluation failed'] };
+      return {
+        isValid: true,
+        canEvaluate: false,
+        errors: [result.error ?? 'Evaluation failed'],
+      };
     }
   }
 
@@ -372,7 +419,7 @@ function* permutations<T>(arr: T[]): Generator<T[]> {
   for (let i = 0; i < arr.length; i++) {
     const rest = [...arr.slice(0, i), ...arr.slice(i + 1)];
     for (const perm of permutations(rest)) {
-      yield [arr[i], ...perm];
+      yield [arr[i]!, ...perm];
     }
   }
 }
@@ -380,7 +427,10 @@ function* permutations<T>(arr: T[]): Generator<T[]> {
 /**
  * Generate all possible operator combinations
  */
-function* operatorCombinations(operators: Operator[], count: number): Generator<Operator[]> {
+function* operatorCombinations(
+  operators: Operator[],
+  count: number
+): Generator<Operator[]> {
   if (count === 0) {
     yield [];
     return;
@@ -397,12 +447,16 @@ function* operatorCombinations(operators: Operator[], count: number): Generator<
  * Build an expression string from numbers and operators
  */
 function buildExpression(numbers: number[], operators: Operator[]): string {
-  if (numbers.length === 0) return '';
-  if (numbers.length === 1) return numbers[0].toString();
+  if (numbers.length === 0) {
+    return '';
+  }
+  if (numbers.length === 1) {
+    return numbers[0]!.toString();
+  }
 
-  let expr = numbers[0].toString();
+  let expr = numbers[0]!.toString();
   for (let i = 0; i < operators.length && i < numbers.length - 1; i++) {
-    expr += ` ${operators[i]} ${numbers[i + 1]}`;
+    expr += ` ${operators[i]!} ${numbers[i + 1]!}`;
   }
   return expr;
 }
@@ -411,7 +465,9 @@ function buildExpression(numbers: number[], operators: Operator[]): string {
  * Build expressions with parentheses for 4 numbers
  */
 function buildParenExpressions(nums: number[], ops: Operator[]): string[] {
-  if (nums.length !== 4 || ops.length !== 3) return [buildExpression(nums, ops)];
+  if (nums.length !== 4 || ops.length !== 3) {
+    return [buildExpression(nums, ops)];
+  }
 
   const [a, b, c, d] = nums;
   const [op1, op2, op3] = ops;
@@ -440,8 +496,8 @@ export function solveTargetChallenge(
 ): TargetSolution[] {
   const solutions: TargetSolution[] = [];
   const seen = new Set<string>();
-  const arithmeticOps = challenge.operators.filter((op): op is ArithmeticOperator =>
-    ['+', '-', '*', '/'].includes(op)
+  const arithmeticOps = challenge.operators.filter(
+    (op): op is ArithmeticOperator => ['+', '-', '*', '/'].includes(op)
   );
 
   // Generate permutations of numbers
@@ -450,10 +506,14 @@ export function solveTargetChallenge(
     for (const ops of operatorCombinations(arithmeticOps, numPerm.length - 1)) {
       // Build expressions (with parens for 4 numbers)
       const expressions =
-        numPerm.length === 4 ? buildParenExpressions(numPerm, ops) : [buildExpression(numPerm, ops)];
+        numPerm.length === 4
+          ? buildParenExpressions(numPerm, ops)
+          : [buildExpression(numPerm, ops)];
 
       for (const expr of expressions) {
-        if (seen.has(expr)) continue;
+        if (seen.has(expr)) {
+          continue;
+        }
         seen.add(expr);
 
         const result = evaluate(expr);
@@ -479,7 +539,9 @@ export function solveTargetChallenge(
 
   // Sort by exactness then by expression length
   solutions.sort((a, b) => {
-    if (a.isExact !== b.isExact) return a.isExact ? -1 : 1;
+    if (a.isExact !== b.isExact) {
+      return a.isExact ? -1 : 1;
+    }
     return a.expression.length - b.expression.length;
   });
 
@@ -496,11 +558,18 @@ export function validateSolution(
   const result = evaluate(expression);
 
   if (!result.success) {
-    return { valid: false, error: result.error };
+    const out: { valid: boolean; error?: string } = { valid: false };
+    if (result.error !== undefined) {
+      out.error = result.error;
+    }
+    return out;
   }
 
   if (Math.abs((result.value ?? 0) - challenge.target) > 0.0001) {
-    return { valid: false, error: `Result ${result.value} does not equal target ${challenge.target}` };
+    return {
+      valid: false,
+      error: `Result ${result.value} does not equal target ${challenge.target}`,
+    };
   }
 
   // Check numbers used
@@ -514,13 +583,19 @@ export function validateSolution(
     for (const num of numbersUsed) {
       const idx = available.indexOf(num);
       if (idx === -1) {
-        return { valid: false, error: `Number ${num} not available or used multiple times` };
+        return {
+          valid: false,
+          error: `Number ${num} not available or used multiple times`,
+        };
       }
       available.splice(idx, 1);
     }
   }
 
-  if (challenge.useAllNumbers && numbersUsed.length !== challenge.numbers.length) {
+  if (
+    challenge.useAllNumbers &&
+    numbersUsed.length !== challenge.numbers.length
+  ) {
     return { valid: false, error: 'Must use all available numbers' };
   }
 
@@ -536,11 +611,13 @@ export function validateSolution(
  */
 export function parseEquation(equation: string): Equation | null {
   const parts = equation.split('=');
-  if (parts.length !== 2) return null;
+  if (parts.length !== 2) {
+    return null;
+  }
 
   try {
-    const leftTokens = tokenize(parts[0].trim());
-    const rightTokens = tokenize(parts[1].trim());
+    const leftTokens = tokenize(parts[0]!.trim());
+    const rightTokens = tokenize(parts[1]!.trim());
 
     return {
       left: parse(leftTokens),
@@ -554,7 +631,10 @@ export function parseEquation(equation: string): Equation | null {
 /**
  * Check if an equation is true
  */
-export function checkEquation(equation: Equation, variables?: VariableMap): EquationResult {
+export function checkEquation(
+  equation: Equation,
+  variables?: VariableMap
+): EquationResult {
   try {
     const leftValue = evaluateNode(equation.left, variables);
     const rightValue = evaluateNode(equation.right, variables);
@@ -577,10 +657,18 @@ export function checkEquation(equation: Equation, variables?: VariableMap): Equa
 /**
  * Evaluate an equation string
  */
-export function evaluateEquation(equation: string, variables?: VariableMap): EquationResult {
+export function evaluateEquation(
+  equation: string,
+  variables?: VariableMap
+): EquationResult {
   const parsed = parseEquation(equation);
   if (!parsed) {
-    return { isTrue: false, leftValue: NaN, rightValue: NaN, error: 'Invalid equation format' };
+    return {
+      isTrue: false,
+      leftValue: NaN,
+      rightValue: NaN,
+      error: 'Invalid equation format',
+    };
   }
   return checkEquation(parsed, variables);
 }
@@ -593,7 +681,9 @@ export function evaluateEquation(equation: string, variables?: VariableMap): Equ
  * Format a number for display (handle decimals nicely)
  */
 export function formatNumber(n: number): string {
-  if (Number.isInteger(n)) return n.toString();
+  if (Number.isInteger(n)) {
+    return n.toString();
+  }
   return n.toFixed(4).replace(/\.?0+$/, '');
 }
 
@@ -615,6 +705,10 @@ export function astToString(node: ExpressionNode): string {
       const left = astToString(node.left);
       const right = astToString(node.right);
       return `(${left} ${node.operator} ${right})`;
+    }
+    default: {
+      const _exhaustive: never = node;
+      return _exhaustive;
     }
   }
 }

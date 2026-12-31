@@ -12,20 +12,12 @@ export interface ChainLink {
   id: number; // Unique identifier
 }
 
-// The star track has points and paths between them
-// The board is a 5-pointed star with players racing from opposite points to the center
-export interface StarTrackPosition {
-  // Position on the track (0 = start, increasing toward goal)
-  // Each player has their own track
-  space: number;
-}
-
 // Game phases
 export type GamePhase =
-  | 'drawChains'      // Player draws two chains from bucket
-  | 'selectChain'     // Player chooses which chain to use
-  | 'moving'          // Animating movement (optional)
-  | 'gameOver';       // Someone reached the goal
+  | 'drawChains' // Player draws two chains from bucket
+  | 'selectChain' // Player chooses which chain to use
+  | 'moving' // Animating movement (optional)
+  | 'gameOver'; // Someone reached the goal
 
 // Game state
 export interface StarTrackGameState {
@@ -88,7 +80,13 @@ function shuffleArray<T>(array: T[]): T[] {
   const result = [...array];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
+    const a = result[i];
+    const b = result[j];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    result[i] = b;
+    result[j] = a;
   }
   return result;
 }
@@ -109,11 +107,12 @@ export function createInitialState(): StarTrackGameState {
 }
 
 // Get opponent player
-export function getOpponent(player: Player): Player {
-  return player === 'player1' ? 'player2' : 'player1';
-}
+export { getOpponentSeat as getOpponent } from '../../core/seats';
 
 // Get player's current position
-export function getPlayerPosition(state: StarTrackGameState, player: Player): number {
+export function getPlayerPosition(
+  state: StarTrackGameState,
+  player: Player
+): number {
   return player === 'player1' ? state.player1Position : state.player2Position;
 }

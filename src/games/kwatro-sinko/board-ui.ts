@@ -1,23 +1,26 @@
 // Kwatro-Sinko Board UI
 // Rendering the pathway board, chips, and game state
 
-import {
-  KwaState,
-  BoardNode,
-  Chip,
-  Player,
-} from './types';
+import type { KwaState, BoardNode, Chip } from './types';
 import { getValidMoves } from './rules';
+import { getPlayerSeatColors, seatIcon } from '../../ui/player-colors';
+import { replaceWithSafeHtml, safeHtml } from '../../core/dom-security';
+import { getPlayerName } from '../../ui/seat-labels';
+import { injectStylesOnce } from '../../ui/inject-styles';
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  markBoardAsGrid,
+  bindGridNavigation,
+  bindCellActivateKeys,
+  collectGridCells,
+  applyRovingTabindex,
+} from '../../ui/board-a11y';
+export { getPlayerName };
 
 // Dimensions
 const NODE_RADIUS = 22;
 const CHIP_RADIUS = 18;
-
-// Colors
-const PLAYER_COLORS = {
-  player1: '#2196f3',
-  player2: '#f44336',
-};
 
 /**
  * Render the game board
@@ -25,10 +28,12 @@ const PLAYER_COLORS = {
 export function renderBoard(
   state: KwaState,
   onNodeClick: (nodeId: string) => void,
-  onChipClick: (chipId: string) => void
+  onChipClick: (chipId: string) => void,
+  options?: { allowInput?: boolean }
 ): HTMLElement {
   const container = document.createElement('div');
   container.className = 'kwa-board';
+  const allowInput = options?.allowInput !== false;
 
   // Calculate board size
   const svgWidth = 420;
@@ -39,18 +44,24 @@ export function renderBoard(
   svg.setAttribute('height', String(svgHeight));
   svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
   svg.classList.add('kwa-svg');
+  markBoardAsGrid(svg);
 
   // Get valid moves for selected chip
-  const validMoves = state.selectedChip
-    ? new Set(getValidMoves(state, state.selectedChip))
-    : new Set<string>();
+  const validMoves =
+    allowInput && state.selectedChip
+      ? new Set(getValidMoves(state, state.selectedChip))
+      : new Set<string>();
 
   // Draw connections first (underneath nodes)
   for (const node of state.nodes.values()) {
     for (const connId of node.connections) {
       const connNode = state.nodes.get(connId);
-      if (connNode && connId > node.id) { // Only draw each line once
-        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      if (connNode && connId > node.id) {
+        // Only draw each line once
+        const line = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'line'
+        );
         line.setAttribute('x1', String(node.x));
         line.setAttribute('y1', String(node.y));
         line.setAttribute('x2', String(connNode.x));
@@ -66,11 +77,21 @@ export function renderBoard(
   for (const node of state.nodes.values()) {
     const isValid = validMoves.has(node.id);
     const isWinning = state.winningAlignment?.nodes.includes(node.id) ?? false;
-    const nodeGroup = renderNode(state, node, isValid, isWinning, onNodeClick, onChipClick);
+    const nodeGroup = renderNode(
+      state,
+      node,
+      isValid,
+      isWinning,
+      onNodeClick,
+      onChipClick,
+      allowInput
+    );
     svg.appendChild(nodeGroup);
   }
 
   container.appendChild(svg);
+  bindGridNavigation(svg);
+  applyRovingTabindex(collectGridCells(svg));
   return container;
 }
 
@@ -83,12 +104,23 @@ function renderNode(
   isValid: boolean,
   isWinning: boolean,
   onNodeClick: (nodeId: string) => void,
-  onChipClick: (chipId: string) => void
+  onChipClick: (chipId: string) => void,
+  allowInput: boolean
 ): SVGGElement {
   const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  const match = /^n(\d+)-(\d+)$/.exec(node.id);
+  // Regex always captures two groups when it matches; narrow with fallbacks.
+  const row = match?.[1] ?? '0';
+  const col = match?.[2] ?? '0';
+  group.setAttribute('data-row', row);
+  group.setAttribute('data-col', col);
+  group.setAttribute('data-node-id', node.id);
 
   // Node circle
-  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  const circle = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'circle'
+  );
   circle.setAttribute('cx', String(node.x));
   circle.setAttribute('cy', String(node.y));
   circle.setAttribute('r', String(NODE_RADIUS));
@@ -117,15 +149,63 @@ function renderNode(
 
   // Click handler for valid moves
   if (isValid && !node.chip) {
-    group.addEventListener('click', () => onNodeClick(node.id));
+    group.addEventListener('click', () => {
+      onNodeClick(node.id);
+    });
   }
+
+  const chip = node.chip;
+  const canSelect =
+    allowInput &&
+    chip !== null &&
+    state.phase === 'selectingChip' &&
+    chip.owner === state.currentPlayer;
 
   // Render chip if present
   if (node.chip) {
     const isSelected = state.selectedChip === node.chip.id;
-    const canSelect = state.phase === 'selectingChip' && node.chip.owner === state.currentPlayer;
-    const chipGroup = renderChip(node.chip, node.x, node.y, isSelected, canSelect, onChipClick);
+    const chipGroup = renderChip(
+      node.chip,
+      node.x,
+      node.y,
+      isSelected,
+      canSelect,
+      onChipClick
+    );
     group.appendChild(chipGroup);
+  }
+
+  const owner = node.chip ? getPlayerName(node.chip.owner) : undefined;
+  const piece = node.chip ? `chip ${node.chip.value}` : undefined;
+  const extras = [
+    node.isNumbered ? 'numbered' : '',
+    state.selectedChip && node.chip?.id === state.selectedChip
+      ? 'selected'
+      : '',
+    canSelect ? 'selectable' : '',
+    isWinning ? 'winning' : '',
+  ].filter(Boolean);
+  makeGridCell(
+    group,
+    buildCellAriaLabel({
+      coord: `${row},${col}`,
+      empty: !node.chip,
+      ...(owner !== undefined ? { owner } : {}),
+      ...(piece !== undefined ? { piece } : {}),
+      validMove: isValid && !node.chip,
+      ...(extras.length ? { extras } : {}),
+    })
+  );
+
+  if (canSelect && node.chip) {
+    const chipId = node.chip.id;
+    bindCellActivateKeys(group, () => {
+      onChipClick(chipId);
+    });
+  } else if (isValid && !node.chip) {
+    bindCellActivateKeys(group, () => {
+      onNodeClick(node.id);
+    });
   }
 
   return group;
@@ -146,7 +226,10 @@ function renderChip(
 
   // Selection ring
   if (isSelected) {
-    const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    const ring = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'circle'
+    );
     ring.setAttribute('cx', String(cx));
     ring.setAttribute('cy', String(cy));
     ring.setAttribute('r', String(CHIP_RADIUS + 4));
@@ -157,11 +240,14 @@ function renderChip(
   }
 
   // Chip circle
-  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  const circle = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'circle'
+  );
   circle.setAttribute('cx', String(cx));
   circle.setAttribute('cy', String(cy));
   circle.setAttribute('r', String(CHIP_RADIUS));
-  circle.setAttribute('fill', PLAYER_COLORS[chip.owner]);
+  circle.setAttribute('fill', getPlayerSeatColors()[chip.owner]);
   circle.setAttribute('stroke', '#333');
   circle.setAttribute('stroke-width', '2');
 
@@ -203,11 +289,17 @@ export function renderChipInfo(_state: KwaState): HTMLElement {
 
   const p1Info = document.createElement('div');
   p1Info.className = 'kwa-player-info player1';
-  p1Info.innerHTML = `<span class="label">Blue (Even):</span> 0, 2, 4, 6, 8`;
+  replaceWithSafeHtml(
+    p1Info,
+    safeHtml`<span class="label">${seatIcon('player1')} Blue (Even):</span> 0, 2, 4, 6, 8`
+  );
 
   const p2Info = document.createElement('div');
   p2Info.className = 'kwa-player-info player2';
-  p2Info.innerHTML = `<span class="label">Red (Odd):</span> 1, 3, 5, 7, 9`;
+  replaceWithSafeHtml(
+    p2Info,
+    safeHtml`<span class="label">${seatIcon('player2')} Red (Odd):</span> 1, 3, 5, 7, 9`
+  );
 
   container.appendChild(p1Info);
   container.appendChild(p2Info);
@@ -226,19 +318,24 @@ export function renderMoveHistory(state: KwaState): HTMLElement {
   title.textContent = 'Move History';
   container.appendChild(title);
 
-  const list = document.createElement('div');
+  // Use a real list so smoke fingerprint `.kwa-history li` matches (also
+  // keeps `.kwa-history-move` for older selectors).
+  const list = document.createElement('ul');
   list.className = 'kwa-history-list';
 
   // Show last 6 moves
   const recentMoves = state.moveHistory.slice(-6);
 
   for (const move of recentMoves) {
-    const moveEl = document.createElement('div');
+    const moveEl = document.createElement('li');
     moveEl.className = `kwa-history-move ${move.player}`;
 
     const playerName = move.player === 'player1' ? 'Blue' : 'Red';
     const alignInfo = move.alignment ? ` → ${move.alignment.expression}` : '';
-    moveEl.innerHTML = `<strong>${move.moveNumber}.</strong> ${playerName}: ${move.chip.value}${alignInfo}`;
+    replaceWithSafeHtml(
+      moveEl,
+      safeHtml`<strong>${move.moveNumber}.</strong> ${playerName}: ${move.chip.value}${alignInfo}`
+    );
 
     list.appendChild(moveEl);
   }
@@ -251,12 +348,9 @@ export function renderMoveHistory(state: KwaState): HTMLElement {
  * Inject CSS styles
  */
 export function injectKwaStyles(): void {
-  const existingStyle = document.getElementById('kwa-styles');
-  if (existingStyle) return;
-
-  const style = document.createElement('style');
-  style.id = 'kwa-styles';
-  style.textContent = `
+  injectStylesOnce(
+    'kwa-styles',
+    `
     .kwa-game-area {
       display: flex;
       flex-direction: column;
@@ -312,11 +406,11 @@ export function injectKwaStyles(): void {
     }
 
     .kwa-player-info.player1 {
-      color: ${PLAYER_COLORS.player1};
+      color: var(--color-player1-on-dark, #60a5fa);
     }
 
     .kwa-player-info.player2 {
-      color: ${PLAYER_COLORS.player2};
+      color: var(--color-player2-on-dark, #f87171);
     }
 
     .kwa-status {
@@ -327,11 +421,11 @@ export function injectKwaStyles(): void {
     }
 
     .kwa-status.player1 {
-      color: ${PLAYER_COLORS.player1};
+      color: var(--color-player1-text, #1d4ed8);
     }
 
     .kwa-status.player2 {
-      color: ${PLAYER_COLORS.player2};
+      color: var(--color-player2-text, #b91c1c);
     }
 
     .kwa-winner-banner {
@@ -412,6 +506,9 @@ export function injectKwaStyles(): void {
       flex-direction: column;
       gap: 0.25rem;
       font-size: 0.8rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
     }
 
     .kwa-history-move {
@@ -446,13 +543,23 @@ export function injectKwaStyles(): void {
         align-items: center;
       }
     }
-  `;
-  document.head.appendChild(style);
+
+    @media (prefers-reduced-motion: reduce) {
+      .kwa-winner-banner {
+        animation: none !important;
+      }
+      .kwa-btn {
+        transition: none !important;
+      }
+    }
+
+    html[data-reduced-motion='true'] .kwa-winner-banner {
+      animation: none !important;
+    }
+  `
+  );
 }
 
 /**
  * Get player display name
  */
-export function getPlayerName(player: Player): string {
-  return player === 'player1' ? 'Blue' : 'Red';
-}

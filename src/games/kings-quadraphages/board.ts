@@ -1,7 +1,11 @@
-import { Piece, PieceType, PlayerOwner, INITIAL_QUADRAPHAGE_COUNT } from './pieces';
+import {
+  type Piece,
+  type PlayerOwner,
+  INITIAL_QUADRAPHAGE_COUNT,
+} from './pieces';
 
 // Re-export piece types for convenience
-export type { Piece, PieceType, PlayerOwner };
+export type { Piece, PlayerOwner };
 
 // Board dimensions
 export const BOARD_SIZE = 9;
@@ -32,13 +36,19 @@ export interface GameState {
   player2Supply: number;
 }
 
+/** @alias GameState — compatibility alias used by tests and rules module */
+export type RulesGameState = GameState;
+
 // Convert 1-based position to 0-based Position
 export function fromOneBasedPosition(row: number, col: number): Position {
   return { row: row - 1, col: col - 1 };
 }
 
 // Convert 0-based Position to 1-based values
-export function toOneBasedPosition(pos: Position): { row: number; col: number } {
+export function toOneBasedPosition(pos: Position): {
+  row: number;
+  col: number;
+} {
   return { row: pos.row + 1, col: pos.col + 1 };
 }
 
@@ -50,16 +60,23 @@ export function createInitialGameState(): GameState {
   );
 
   // Place Player 1's King at top center (row 1, col 5 = index [0][4])
-  board[PLAYER1_KING_START.row][PLAYER1_KING_START.col] = {
-    type: 'king',
-    owner: 'player1',
-  };
+  // ratchet: board is dense BOARD_SIZE×BOARD_SIZE; start coords are constants.
+  const p1Row = board[PLAYER1_KING_START.row];
+  if (p1Row !== undefined) {
+    p1Row[PLAYER1_KING_START.col] = {
+      type: 'king',
+      owner: 'player1',
+    };
+  }
 
   // Place Player 2's King at bottom center (row 9, col 5 = index [8][4])
-  board[PLAYER2_KING_START.row][PLAYER2_KING_START.col] = {
-    type: 'king',
-    owner: 'player2',
-  };
+  const p2Row = board[PLAYER2_KING_START.row];
+  if (p2Row !== undefined) {
+    p2Row[PLAYER2_KING_START.col] = {
+      type: 'king',
+      owner: 'player2',
+    };
+  }
 
   return {
     board,
@@ -75,7 +92,9 @@ export function createInitialBoard(): Board {
 
 // Helper to check if a position is within the board
 export function isValidPosition(pos: Position): boolean {
-  return pos.row >= 0 && pos.row < BOARD_SIZE && pos.col >= 0 && pos.col < BOARD_SIZE;
+  return (
+    pos.row >= 0 && pos.row < BOARD_SIZE && pos.col >= 0 && pos.col < BOARD_SIZE
+  );
 }
 
 // Get the piece at a position (returns null if empty or invalid)
@@ -83,12 +102,29 @@ export function getPiece(board: Board, pos: Position): Cell {
   if (!isValidPosition(pos)) {
     return null;
   }
-  return board[pos.row][pos.col];
+  // ratchet: isValidPosition gates row/col into the dense board.
+  const row = board[pos.row];
+  if (row === undefined) {
+    return null;
+  }
+  const cell = row[pos.col];
+  if (cell === undefined) {
+    return null;
+  }
+  return cell;
 }
 
 // Check if a cell is empty
 export function isEmpty(board: Board, pos: Position): boolean {
-  return isValidPosition(pos) && board[pos.row][pos.col] === null;
+  // ratchet: isValidPosition gates row/col into the dense board.
+  if (!isValidPosition(pos)) {
+    return false;
+  }
+  const row = board[pos.row];
+  if (row === undefined) {
+    return false;
+  }
+  return row[pos.col] === null;
 }
 
 // Get the remaining supply for a player

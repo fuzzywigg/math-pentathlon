@@ -2,16 +2,20 @@
 // Player 1 (Blue) wins by connecting top edge to bottom edge
 // Player 2 (Red) wins by connecting left edge to right edge
 
-import { HexBoard, HexPosition, Player, HexGameState, getOpponent } from './types';
+import type { HexBoard, HexPosition, Player, HexGameState } from './types';
+import { getOpponent } from './types';
 
 // Check if a position is valid on the board
 export function isValidPosition(pos: HexPosition, boardSize: number): boolean {
-  return pos.row >= 0 && pos.row < boardSize && pos.col >= 0 && pos.col < boardSize;
+  return (
+    pos.row >= 0 && pos.row < boardSize && pos.col >= 0 && pos.col < boardSize
+  );
 }
 
 // Check if a cell is empty
 export function isCellEmpty(board: HexBoard, pos: HexPosition): boolean {
-  return board[pos.row][pos.col] === null;
+  // ratchet: callers validate pos against boardSize; board is dense.
+  return board[pos.row]![pos.col] === null;
 }
 
 // Check if a move is valid (cell exists and is empty)
@@ -22,21 +26,31 @@ export function isValidMove(state: HexGameState, pos: HexPosition): boolean {
   return true;
 }
 
-// Get all 6 neighbors of a hex cell
-// In a hex grid with offset coordinates (odd-q or even-q), neighbors depend on column parity
-export function getNeighbors(pos: HexPosition, boardSize: number): HexPosition[] {
+// Get all 6 neighbors of a hex cell.
+//
+// The board uses a parallelogram (skewed-axial) layout where every row is
+// shifted right by hexWidth/2 relative to the previous row — not an
+// alternating even/odd offset grid. In this coordinate system neighbor offsets
+// are UNIFORM (no row-parity switching):
+//
+//   (-1, 0)  upper-left   (-1,+1) upper-right
+//   ( 0,-1)  left         ( 0,+1) right
+//   (+1,-1)  lower-left   (+1, 0) lower-right
+//
+// This matches the rendering formula: x = base + col*W + row*(W/2)
+export function getNeighbors(
+  pos: HexPosition,
+  boardSize: number
+): HexPosition[] {
   const neighbors: HexPosition[] = [];
 
-  // For a hex grid displayed as a parallelogram/rhombus shape,
-  // we use axial-like coordinates where each cell has 6 neighbors
-  // The neighbor offsets for a "pointy-top" hex grid in offset coordinates:
   const offsets = [
-    { row: -1, col: 0 },  // top
-    { row: 1, col: 0 },   // bottom
-    { row: 0, col: -1 },  // left
-    { row: 0, col: 1 },   // right
-    { row: -1, col: 1 },  // top-right
-    { row: 1, col: -1 },  // bottom-left
+    { row: -1, col: 0 }, // upper-left
+    { row: -1, col: 1 }, // upper-right
+    { row: 0, col: -1 }, // left
+    { row: 0, col: 1 }, // right
+    { row: 1, col: -1 }, // lower-left
+    { row: 1, col: 0 }, // lower-right
   ];
 
   for (const offset of offsets) {
@@ -53,7 +67,11 @@ export function getNeighbors(pos: HexPosition, boardSize: number): HexPosition[]
 }
 
 // Check if player has won using BFS/flood fill
-export function checkWinner(board: HexBoard, player: Player, boardSize: number): boolean {
+export function checkWinner(
+  board: HexBoard,
+  player: Player,
+  boardSize: number
+): boolean {
   // Player 1 connects top (row 0) to bottom (row boardSize-1)
   // Player 2 connects left (col 0) to right (col boardSize-1)
 
@@ -65,7 +83,8 @@ export function checkWinner(board: HexBoard, player: Player, boardSize: number):
   if (player === 'player1') {
     // Start from top edge (row 0)
     for (let col = 0; col < boardSize; col++) {
-      if (board[0][col] === player) {
+      // ratchet: board is boardSize×boardSize dense; row 0 / col in range.
+      if (board[0]![col] === player) {
         queue.push({ row: 0, col });
         visited.add(posKey({ row: 0, col }));
       }
@@ -83,7 +102,11 @@ export function checkWinner(board: HexBoard, player: Player, boardSize: number):
       // Explore neighbors
       for (const neighbor of getNeighbors(current, boardSize)) {
         const key = posKey(neighbor);
-        if (!visited.has(key) && board[neighbor.row][neighbor.col] === player) {
+        // ratchet: getNeighbors only yields in-bounds positions.
+        if (
+          !visited.has(key) &&
+          board[neighbor.row]![neighbor.col] === player
+        ) {
           visited.add(key);
           queue.push(neighbor);
         }
@@ -92,7 +115,8 @@ export function checkWinner(board: HexBoard, player: Player, boardSize: number):
   } else {
     // Player 2: Start from left edge (col 0)
     for (let row = 0; row < boardSize; row++) {
-      if (board[row][0] === player) {
+      // ratchet: dense board; col 0 / row in range.
+      if (board[row]![0] === player) {
         queue.push({ row, col: 0 });
         visited.add(posKey({ row, col: 0 }));
       }
@@ -110,7 +134,11 @@ export function checkWinner(board: HexBoard, player: Player, boardSize: number):
       // Explore neighbors
       for (const neighbor of getNeighbors(current, boardSize)) {
         const key = posKey(neighbor);
-        if (!visited.has(key) && board[neighbor.row][neighbor.col] === player) {
+        // ratchet: getNeighbors only yields in-bounds positions.
+        if (
+          !visited.has(key) &&
+          board[neighbor.row]![neighbor.col] === player
+        ) {
           visited.add(key);
           queue.push(neighbor);
         }
@@ -128,8 +156,9 @@ export function makeMove(state: HexGameState, pos: HexPosition): HexGameState {
   }
 
   // Create new board with the move
-  const newBoard = state.board.map(row => [...row]);
-  newBoard[pos.row][pos.col] = state.currentPlayer;
+  const newBoard = state.board.map((row) => [...row]);
+  // ratchet: isValidMove already bounds-checked pos.
+  newBoard[pos.row]![pos.col] = state.currentPlayer;
 
   // Check for winner
   const winner = checkWinner(newBoard, state.currentPlayer, state.boardSize)
@@ -145,7 +174,9 @@ export function makeMove(state: HexGameState, pos: HexPosition): HexGameState {
 
   return {
     board: newBoard,
-    currentPlayer: winner ? state.currentPlayer : getOpponent(state.currentPlayer),
+    currentPlayer: winner
+      ? state.currentPlayer
+      : getOpponent(state.currentPlayer),
     winner,
     boardSize: state.boardSize,
     moveHistory: [...state.moveHistory, move],
@@ -160,7 +191,8 @@ export function getValidMoves(state: HexGameState): HexPosition[] {
 
   for (let row = 0; row < state.boardSize; row++) {
     for (let col = 0; col < state.boardSize; col++) {
-      if (state.board[row][col] === null) {
+      // ratchet: board is dense boardSize×boardSize.
+      if (state.board[row]![col] === null) {
         moves.push({ row, col });
       }
     }
@@ -170,7 +202,11 @@ export function getValidMoves(state: HexGameState): HexPosition[] {
 }
 
 // Get cells that form the winning path (for highlighting)
-export function getWinningPath(board: HexBoard, player: Player, boardSize: number): HexPosition[] {
+export function getWinningPath(
+  board: HexBoard,
+  player: Player,
+  boardSize: number
+): HexPosition[] {
   if (!checkWinner(board, player, boardSize)) return [];
 
   const visited = new Set<string>();
@@ -184,7 +220,8 @@ export function getWinningPath(board: HexBoard, player: Player, boardSize: numbe
   if (player === 'player1') {
     // Start from top edge
     for (let col = 0; col < boardSize; col++) {
-      if (board[0][col] === player) {
+      // ratchet: dense board; row 0 / col in range.
+      if (board[0]![col] === player) {
         const pos = { row: 0, col };
         queue.push(pos);
         visited.add(posKey(pos));
@@ -203,7 +240,11 @@ export function getWinningPath(board: HexBoard, player: Player, boardSize: numbe
 
       for (const neighbor of getNeighbors(current, boardSize)) {
         const key = posKey(neighbor);
-        if (!visited.has(key) && board[neighbor.row][neighbor.col] === player) {
+        // ratchet: getNeighbors only yields in-bounds positions.
+        if (
+          !visited.has(key) &&
+          board[neighbor.row]![neighbor.col] === player
+        ) {
           visited.add(key);
           parent.set(key, current);
           queue.push(neighbor);
@@ -213,7 +254,8 @@ export function getWinningPath(board: HexBoard, player: Player, boardSize: numbe
   } else {
     // Player 2: Start from left edge
     for (let row = 0; row < boardSize; row++) {
-      if (board[row][0] === player) {
+      // ratchet: dense board; col 0 / row in range.
+      if (board[row]![0] === player) {
         const pos = { row, col: 0 };
         queue.push(pos);
         visited.add(posKey(pos));
@@ -232,7 +274,11 @@ export function getWinningPath(board: HexBoard, player: Player, boardSize: numbe
 
       for (const neighbor of getNeighbors(current, boardSize)) {
         const key = posKey(neighbor);
-        if (!visited.has(key) && board[neighbor.row][neighbor.col] === player) {
+        // ratchet: getNeighbors only yields in-bounds positions.
+        if (
+          !visited.has(key) &&
+          board[neighbor.row]![neighbor.col] === player
+        ) {
           visited.add(key);
           parent.set(key, current);
           queue.push(neighbor);

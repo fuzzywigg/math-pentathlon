@@ -2,9 +2,9 @@
 // SVG-based rendering for attribute-based game elements
 
 import {
-  AttributePiece,
-  AttributeDefinition,
-  AttributeRenderConfig,
+  type AttributePiece,
+  type AttributeDefinition,
+  type AttributeRenderConfig,
   getAttributeColor,
 } from './types';
 
@@ -29,8 +29,14 @@ export function renderAttributePiece(
 
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size + (cfg.showLabels && cfg.labelPosition === 'below' ? 20 : 0)));
-  svg.setAttribute('viewBox', `0 0 ${size} ${size + (cfg.showLabels && cfg.labelPosition === 'below' ? 20 : 0)}`);
+  svg.setAttribute(
+    'height',
+    String(size + (cfg.showLabels && cfg.labelPosition === 'below' ? 20 : 0))
+  );
+  svg.setAttribute(
+    'viewBox',
+    `0 0 ${size} ${size + (cfg.showLabels && cfg.labelPosition === 'below' ? 20 : 0)}`
+  );
   svg.classList.add('attribute-piece');
   svg.dataset.pieceId = piece.id;
 
@@ -40,6 +46,9 @@ export function renderAttributePiece(
 
   for (const def of definitions) {
     const value = piece.attributes[def.name];
+    if (value === undefined) {
+      continue;
+    }
     const color = getAttributeColor(definitions, def.name, value);
     if (color) {
       if (def.name === 'color' || def.name.includes('color')) {
@@ -107,7 +116,10 @@ function renderCard(
 
   // Add labels below if configured
   if (cfg.showLabels && cfg.labelPosition === 'below') {
-    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    const label = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'text'
+    );
     label.setAttribute('x', String(size / 2));
     label.setAttribute('y', String(size + 14));
     label.setAttribute('text-anchor', 'middle');
@@ -138,7 +150,10 @@ function renderCircle(
   const radius = size / 2 - 4;
 
   // Circle background
-  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  const circle = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'circle'
+  );
   circle.setAttribute('cx', String(center));
   circle.setAttribute('cy', String(center));
   circle.setAttribute('r', String(radius));
@@ -203,7 +218,10 @@ function renderSquare(
 
   // Labels
   if (cfg.showLabels && cfg.labelPosition === 'below') {
-    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    const label = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'text'
+    );
     label.setAttribute('x', String(size / 2));
     label.setAttribute('y', String(size + 14));
     label.setAttribute('text-anchor', 'middle');
@@ -266,7 +284,16 @@ export function renderSetCard(
 
   for (let i = 0; i < count; i++) {
     const y = startY + i * (shapeHeight + spacing);
-    renderSetShape(svg, shape, shading, strokeColor, size / 2, y, size * 0.6, shapeHeight);
+    renderSetShape(
+      svg,
+      shape,
+      shading,
+      strokeColor,
+      size / 2,
+      y,
+      size * 0.6,
+      shapeHeight
+    );
   }
 
   return svg;
@@ -288,11 +315,20 @@ function renderSetShape(
 
   switch (shape) {
     case 'diamond':
-      element = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-      element.setAttribute('points', `${cx},${cy - halfH} ${cx + halfW},${cy} ${cx},${cy + halfH} ${cx - halfW},${cy}`);
+      element = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'polygon'
+      );
+      element.setAttribute(
+        'points',
+        `${cx},${cy - halfH} ${cx + halfW},${cy} ${cx},${cy + halfH} ${cx - halfW},${cy}`
+      );
       break;
     case 'oval':
-      element = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      element = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'ellipse'
+      );
       element.setAttribute('cx', String(cx));
       element.setAttribute('cy', String(cy));
       element.setAttribute('rx', String(halfW));
@@ -326,14 +362,23 @@ function renderSetShape(
     case 'striped': {
       // Create pattern for stripes
       const patternId = `stripes-${Math.random().toString(36).substr(2, 9)}`;
-      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-      const pattern = document.createElementNS('http://www.w3.org/2000/svg', 'pattern');
+      const defs = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'defs'
+      );
+      const pattern = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'pattern'
+      );
       pattern.setAttribute('id', patternId);
       pattern.setAttribute('patternUnits', 'userSpaceOnUse');
       pattern.setAttribute('width', '4');
       pattern.setAttribute('height', '4');
 
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      const line = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'line'
+      );
       line.setAttribute('x1', '0');
       line.setAttribute('y1', '0');
       line.setAttribute('x2', '0');
@@ -349,9 +394,12 @@ function renderSetShape(
       element.setAttribute('stroke', color);
       break;
     }
-    case 'empty':
+    case 'empty': {
       element.setAttribute('fill', 'none');
       element.setAttribute('stroke', color);
+      break;
+    }
+    default:
       break;
   }
 
@@ -393,7 +441,9 @@ export function createPieceGrid(
       transition: all 0.2s;
     `;
 
-    wrapper.addEventListener('click', () => onSelect(piece));
+    wrapper.addEventListener('click', () => {
+      onSelect(piece);
+    });
     wrapper.addEventListener('mouseenter', () => {
       if (!selectedIds.has(piece.id)) {
         wrapper.style.borderColor = '#90caf9';
@@ -434,7 +484,9 @@ function getContrastColor(bgColor: string): string {
  */
 export function injectAttributeStyles(): void {
   const styleId = 'attribute-styles';
-  if (document.getElementById(styleId)) return;
+  if (document.getElementById(styleId)) {
+    return;
+  }
 
   const style = document.createElement('style');
   style.id = styleId;
@@ -467,6 +519,22 @@ export function injectAttributeStyles(): void {
 
     .piece-wrapper.highlight .attribute-piece {
       animation: highlight-piece 0.5s ease-in-out;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .piece-wrapper.highlight .attribute-piece {
+        animation: none !important;
+      }
+      .piece-wrapper:hover .attribute-piece {
+        transform: none;
+      }
+    }
+
+    html[data-reduced-motion='true'] .piece-wrapper.highlight .attribute-piece {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .piece-wrapper:hover .attribute-piece {
+      transform: none;
     }
   `;
 

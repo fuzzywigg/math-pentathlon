@@ -2,9 +2,9 @@
 // Interactive demo for testing polyomino shapes, rotation, and placement
 
 import {
-  PolyominoShape,
-  Rotation,
-  Cell,
+  type PolyominoShape,
+  type Rotation,
+  type Cell,
   TETROMINOES,
   PENTOMINOES,
   SIMPLE_SHAPES,
@@ -18,7 +18,7 @@ import {
   getTransformedCells,
 } from '../core/polyomino/transform';
 import {
-  Board,
+  type Board,
   createBoard,
   validatePlacement,
   placePolyomino,
@@ -35,6 +35,12 @@ import {
 } from '../core/polyomino/polyomino-ui';
 import { navigate } from '../core/router';
 
+import {
+  clearElement,
+  replaceWithSafeHtml,
+  safeHtml,
+} from '../core/dom-security';
+
 // Demo state
 let currentShapeSet: PolyominoShape[] = TETROMINOES;
 let selectedShape: PolyominoShape | null = null;
@@ -44,8 +50,18 @@ let board: Board = createBoard(10, 10);
 let hoverCell: Cell | null = null;
 
 export function renderPolyominoDemo(container: HTMLElement): void {
+  // Module-level demo state survives across remounts in the same JS realm
+  // (unit workers / SPA revisits). Reset so chrome matches a fresh board.
+  currentShapeSet = TETROMINOES;
+  selectedShape = null;
+  currentRotation = 0;
+  isFlipped = false;
+  board = createBoard(10, 10);
+  hoverCell = null;
+
   injectPolyominoStyles();
 
+  // trusted constant markup
   container.innerHTML = `
     <header class="game-header">
       <button id="back-btn" class="back-button" aria-label="Back to game list">← Back</button>
@@ -343,7 +359,9 @@ export function renderPolyominoDemo(container: HTMLElement): void {
   // Wire up back button
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
-    backBtn.addEventListener('click', () => navigate('/'));
+    backBtn.addEventListener('click', () => {
+      navigate('/');
+    });
   }
 
   // Set up shape set selector
@@ -359,7 +377,9 @@ function setupShapeSetSelector(): void {
 
   setBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      setBtns.forEach((b) => b.classList.remove('selected'));
+      setBtns.forEach((b) => {
+        b.classList.remove('selected');
+      });
       btn.classList.add('selected');
 
       const setName = (btn as HTMLElement).dataset.set;
@@ -376,6 +396,8 @@ function setupShapeSetSelector(): void {
         case 'pattern':
           currentShapeSet = HEX_PATTERN_BLOCKS;
           break;
+        default:
+          break;
       }
 
       selectedShape = null;
@@ -390,9 +412,11 @@ function setupShapeSetSelector(): void {
 
 function renderShapeGallery(): void {
   const gallery = document.getElementById('shape-gallery');
-  if (!gallery) return;
+  if (!gallery) {
+    return;
+  }
 
-  gallery.innerHTML = '';
+  clearElement(gallery);
 
   currentShapeSet.forEach((shape) => {
     const item = document.createElement('div');
@@ -429,23 +453,34 @@ function updateSelectedShapeDisplay(): void {
   const orientationsGallery = document.getElementById('all-orientations');
   const orientationCount = document.getElementById('orientation-count');
 
-  if (!display || !controlsContainer || !orientationsGallery || !orientationCount) return;
+  if (
+    !display ||
+    !controlsContainer ||
+    !orientationsGallery ||
+    !orientationCount
+  ) {
+    return;
+  }
 
   if (!selectedShape) {
-    display.innerHTML = '<div class="placeholder">Click a shape above to select</div>';
-    controlsContainer.innerHTML = '';
-    orientationsGallery.innerHTML = '';
+    // trusted constant markup
+    display.innerHTML =
+      '<div class="placeholder">Click a shape above to select</div>';
+    clearElement(controlsContainer);
+    clearElement(orientationsGallery);
     orientationCount.textContent = '';
     return;
   }
 
   // Render current orientation
-  display.innerHTML = '';
-  const svg = renderPolyomino(selectedShape, currentRotation, isFlipped, { cellSize: 30 });
+  clearElement(display);
+  const svg = renderPolyomino(selectedShape, currentRotation, isFlipped, {
+    cellSize: 30,
+  });
   display.appendChild(svg);
 
   // Rotation controls
-  controlsContainer.innerHTML = '';
+  clearElement(controlsContainer);
   const controls = createRotationControls(
     (dir) => {
       if (dir === 'cw') {
@@ -466,10 +501,12 @@ function updateSelectedShapeDisplay(): void {
   controlsContainer.appendChild(controls);
 
   // All unique orientations
-  const allOrientations = getAllOrientations(selectedShape);
+  // Narrow once: module-level selectedShape is mutable across forEach callbacks.
+  const shapeForOrientations = selectedShape;
+  const allOrientations = getAllOrientations(shapeForOrientations);
   orientationCount.textContent = `${allOrientations.length} unique orientation(s)`;
 
-  orientationsGallery.innerHTML = '';
+  clearElement(orientationsGallery);
   allOrientations.forEach((cells, i) => {
     const item = document.createElement('div');
     item.className = 'orientation-item';
@@ -480,7 +517,10 @@ function updateSelectedShapeDisplay(): void {
     const width = bbox.width * cellSize + 4;
     const height = bbox.height * cellSize + 4;
 
-    const miniSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const miniSvg = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'svg'
+    );
     miniSvg.setAttribute('width', String(width));
     miniSvg.setAttribute('height', String(height));
     miniSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -489,12 +529,15 @@ function updateSelectedShapeDisplay(): void {
       const x = (cell.col - bbox.minCol) * cellSize + 2;
       const y = (cell.row - bbox.minRow) * cellSize + 2;
 
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      const rect = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'rect'
+      );
       rect.setAttribute('x', String(x));
       rect.setAttribute('y', String(y));
       rect.setAttribute('width', String(cellSize - 1));
       rect.setAttribute('height', String(cellSize - 1));
-      rect.setAttribute('fill', selectedShape!.color);
+      rect.setAttribute('fill', shapeForOrientations.color);
       rect.setAttribute('rx', '2');
 
       miniSvg.appendChild(rect);
@@ -513,16 +556,26 @@ function updateSelectedShapeDisplay(): void {
 
 function updateShapeInfo(): void {
   const infoContainer = document.getElementById('shape-info');
-  if (!infoContainer) return;
+  if (!infoContainer) {
+    return;
+  }
 
   if (!selectedShape) {
+    // trusted constant markup
     infoContainer.innerHTML = '<p>Select a shape to see details</p>';
     return;
   }
 
   const orientations = getAllOrientations(selectedShape);
 
-  infoContainer.innerHTML = `
+  const colorSwatch = document.createElement('span');
+  colorSwatch.style.cssText =
+    'display: inline-block; width: 20px; height: 20px; border-radius: 3px; vertical-align: middle;';
+  colorSwatch.style.background = selectedShape.color;
+
+  replaceWithSafeHtml(
+    infoContainer,
+    safeHtml`
     <h3>${selectedShape.name}</h3>
     <dl>
       <dt>ID</dt>
@@ -536,9 +589,10 @@ function updateShapeInfo(): void {
       <dt>Unique Orientations</dt>
       <dd>${orientations.length}</dd>
       <dt>Color</dt>
-      <dd><span style="display: inline-block; width: 20px; height: 20px; background: ${selectedShape.color}; border-radius: 3px; vertical-align: middle;"></span> ${selectedShape.color}</dd>
+      <dd>${colorSwatch} ${selectedShape.color}</dd>
     </dl>
-  `;
+  `
+  );
 }
 
 function renderBoardSection(): void {
@@ -546,12 +600,14 @@ function renderBoardSection(): void {
   const clearBtn = document.getElementById('clear-board-btn');
   const undoBtn = document.getElementById('undo-btn');
 
-  if (!boardContainer) return;
+  if (!boardContainer) {
+    return;
+  }
 
   const container = boardContainer; // Capture for nested functions
 
   function renderCurrentBoard(): void {
-    container.innerHTML = '';
+    clearElement(container);
 
     const svg = renderBoard(board, currentShapeSet, { cellSize: 30 });
     container.appendChild(svg);
@@ -560,14 +616,24 @@ function renderBoardSection(): void {
     const cells = svg.querySelectorAll('rect[data-row]');
     cells.forEach((cell) => {
       cell.addEventListener('click', () => {
-        const row = parseInt((cell as SVGElement).dataset.row!, 10);
-        const col = parseInt((cell as SVGElement).dataset.col!, 10);
+        const rowAttr = (cell as SVGElement).dataset.row;
+        const colAttr = (cell as SVGElement).dataset.col;
+        if (rowAttr === undefined || colAttr === undefined) {
+          return;
+        }
+        const row = parseInt(rowAttr, 10);
+        const col = parseInt(colAttr, 10);
         handleBoardClick({ row, col });
       });
 
       cell.addEventListener('mouseenter', () => {
-        const row = parseInt((cell as SVGElement).dataset.row!, 10);
-        const col = parseInt((cell as SVGElement).dataset.col!, 10);
+        const rowAttr = (cell as SVGElement).dataset.row;
+        const colAttr = (cell as SVGElement).dataset.col;
+        if (rowAttr === undefined || colAttr === undefined) {
+          return;
+        }
+        const row = parseInt(rowAttr, 10);
+        const col = parseInt(colAttr, 10);
         hoverCell = { row, col };
         updatePreview();
       });
@@ -589,25 +655,44 @@ function renderBoardSection(): void {
       existingPreview.remove();
     }
 
-    if (!hoverCell || !selectedShape) return;
+    if (!hoverCell || !selectedShape) {
+      return;
+    }
 
-    const validation = validatePlacement(board, selectedShape, hoverCell, currentRotation, isFlipped);
-    const cells = getTransformedCells(selectedShape, currentRotation, isFlipped);
+    // Narrow once: module-level hoverCell is mutable across forEach callbacks.
+    const hover = hoverCell;
+    const shape = selectedShape;
+
+    const validation = validatePlacement(
+      board,
+      shape,
+      hover,
+      currentRotation,
+      isFlipped
+    );
+    const cells = getTransformedCells(shape, currentRotation, isFlipped);
 
     // Create preview SVG
-    const previewSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const previewSvg = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'svg'
+    );
     previewSvg.classList.add('preview-overlay');
     previewSvg.setAttribute('width', String(board.cols * 30 + 4));
     previewSvg.setAttribute('height', String(board.rows * 30 + 4));
-    previewSvg.style.cssText = 'position: absolute; top: 0; left: 0; pointer-events: none;';
+    previewSvg.style.cssText =
+      'position: absolute; top: 0; left: 0; pointer-events: none;';
 
     const color = validation.valid ? '#4caf50' : '#f44336';
 
     cells.forEach((cell) => {
-      const x = (hoverCell!.col + cell.col) * 30 + 2;
-      const y = (hoverCell!.row + cell.row) * 30 + 2;
+      const x = (hover.col + cell.col) * 30 + 2;
+      const y = (hover.row + cell.row) * 30 + 2;
 
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      const rect = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'rect'
+      );
       rect.setAttribute('x', String(x + 3));
       rect.setAttribute('y', String(y + 3));
       rect.setAttribute('width', '24');
@@ -626,11 +711,25 @@ function renderBoardSection(): void {
   }
 
   function handleBoardClick(cell: Cell): void {
-    if (!selectedShape) return;
+    if (!selectedShape) {
+      return;
+    }
 
-    const validation = validatePlacement(board, selectedShape, cell, currentRotation, isFlipped);
+    const validation = validatePlacement(
+      board,
+      selectedShape,
+      cell,
+      currentRotation,
+      isFlipped
+    );
     if (validation.valid) {
-      board = placePolyomino(board, selectedShape, cell, currentRotation, isFlipped);
+      board = placePolyomino(
+        board,
+        selectedShape,
+        cell,
+        currentRotation,
+        isFlipped
+      );
       renderCurrentBoard();
     }
   }
@@ -657,18 +756,28 @@ function renderBoardSection(): void {
 
 function updateValidPositions(): void {
   const positionsInfo = document.getElementById('valid-positions');
-  if (!positionsInfo) return;
+  if (!positionsInfo) {
+    return;
+  }
 
   if (!selectedShape) {
     positionsInfo.textContent = '';
     return;
   }
 
-  const positions = findValidPlacements(board, selectedShape, currentRotation, isFlipped);
+  const positions = findValidPlacements(
+    board,
+    selectedShape,
+    currentRotation,
+    isFlipped
+  );
   const canPlace = canPlaceShape(board, selectedShape);
 
-  positionsInfo.innerHTML = `
+  replaceWithSafeHtml(
+    positionsInfo,
+    safeHtml`
     <div><strong>Current orientation:</strong> ${positions.length} valid position(s)</div>
     <div><strong>Any orientation:</strong> ${canPlace ? 'Can be placed' : 'Cannot be placed'}</div>
-  `;
+  `
+  );
 }

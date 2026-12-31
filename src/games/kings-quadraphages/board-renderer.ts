@@ -1,8 +1,9 @@
-import { Board, BOARD_SIZE, Position, Cell } from './board';
+import { clearElement } from '../../core/dom-security';
+import { type Board, type Position, type Cell, BOARD_SIZE } from './board';
 
-export type CellClickHandler = (position: Position) => void;
+type CellClickHandler = (position: Position) => void;
 
-export interface BoardRendererOptions {
+interface BoardRendererOptions {
   onCellClick?: CellClickHandler;
 }
 
@@ -69,7 +70,9 @@ function createStyles(): HTMLStyleElement {
 
 // Render a single piece
 function renderPiece(cell: Cell): HTMLElement | null {
-  if (!cell) return null;
+  if (!cell) {
+    return null;
+  }
 
   const piece = document.createElement('div');
   piece.className = `piece ${cell.type} ${cell.owner}`;
@@ -117,10 +120,17 @@ export function renderBoard(
     document.head.appendChild(styles);
   }
 
-  // Render each cell
+  // Render each cell — BOARD_SIZE×BOARD_SIZE is always dense.
   for (let row = 0; row < BOARD_SIZE; row++) {
+    const rowCells = board[row];
+    if (rowCells === undefined) {
+      continue;
+    }
     for (let col = 0; col < BOARD_SIZE; col++) {
-      const cell = board[row][col];
+      const cell = rowCells[col];
+      if (cell === undefined) {
+        continue;
+      }
       const cellElement = renderCell(cell, { row, col }, options.onCellClick);
       container.appendChild(cellElement);
     }
@@ -135,11 +145,18 @@ export function updateBoard(
   board: Board,
   options: BoardRendererOptions = {}
 ): void {
-  container.innerHTML = '';
+  clearElement(container);
 
   for (let row = 0; row < BOARD_SIZE; row++) {
+    const rowCells = board[row];
+    if (rowCells === undefined) {
+      continue;
+    }
     for (let col = 0; col < BOARD_SIZE; col++) {
-      const cell = board[row][col];
+      const cell = rowCells[col];
+      if (cell === undefined) {
+        continue;
+      }
       const cellElement = renderCell(cell, { row, col }, options.onCellClick);
       container.appendChild(cellElement);
     }

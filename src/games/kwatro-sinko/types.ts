@@ -41,8 +41,8 @@ export interface KwaMove {
 
 // Game phase
 export type GamePhase =
-  | 'selectingChip'  // Player selecting which chip to move
-  | 'selectingDest'  // Player selecting destination
+  | 'selectingChip' // Player selecting which chip to move
+  | 'selectingDest' // Player selecting destination
   | 'gameOver';
 
 // Game state
@@ -76,9 +76,7 @@ export const PLAYER_CHIPS = {
 /**
  * Get opponent
  */
-export function getOpponent(player: Player): Player {
-  return player === 'player1' ? 'player2' : 'player1';
-}
+export { getOpponentSeat as getOpponent } from '../../core/seats';
 
 /**
  * Create a chip

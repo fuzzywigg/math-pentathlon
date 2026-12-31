@@ -1,15 +1,15 @@
 // Sum Dominoes & Dice Game Controller
 // Manages game flow, AI, and UI updates
 
-import { SumDominoesState, Player, BoardPosition, getDiceSum } from './types';
+import type { SumDominoesState, Player, BoardPosition } from './types';
 import {
   createInitialState,
   doRollDice,
   selectDomino,
   placeDomino,
   passTurn,
-  getValidPlacements,
 } from './rules';
+import { type AIDifficulty, getAIMove } from './ai';
 import {
   renderBoard,
   renderHand,
@@ -17,6 +17,38 @@ import {
   injectSDStyles,
   getPlayerName,
 } from './board-ui';
+import { tutorialManager } from '../../core/tutorial';
+import { clearElement } from '../../core/dom-security';
+import { sumDominoesTutorial } from './tutorial';
+import { applyGameModeChrome, seatIcon } from '../../ui/player-colors';
+import {
+  captureFocusedCell,
+  restoreGridFocus,
+  markStatusLive,
+} from '../../ui/board-a11y';
+import {
+  clearNullableTimeout,
+  scheduleGenerationGated,
+} from '../../ui/timeout-handle';
+
+function syncOpponentChrome(isAI: boolean): void {
+  const root = document.getElementById('app');
+  if (!root) {
+    return;
+  }
+  applyGameModeChrome(root, isAI ? 'human-vs-ai' : 'human-vs-human');
+}
+
+/** True while it is the computer's seat (including the think pause). */
+function isComputerTurnPending(controller: SDGameController): boolean {
+  return (
+    controller.isAI &&
+    controller.aiPlayer !== null &&
+    controller.aiPlayer === controller.state.currentPlayer &&
+    controller.state.phase !== 'gameOver' &&
+    !controller.state.winner
+  );
+}
 
 // =============================================================================
 // Game Controller
@@ -27,8 +59,35 @@ export interface SDGameController {
   container: HTMLElement;
   isAI: boolean;
   aiPlayer: Player | null;
+  aiDifficulty: AIDifficulty;
   update: () => void;
-  newGame: (vsAI: boolean) => void;
+  newGame: (vsAI: boolean, difficulty?: AIDifficulty) => void;
+}
+
+/** Last initialized board container — used by startTutorial. */
+let activeContainer: HTMLElement | null = null;
+/** Invalidates nested AI setTimeouts after route leave / new game. */
+let aiGeneration = 0;
+/** Single pending AI timer — cleared on destroy / re-schedule. */
+let aiTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearAiTimer(): void {
+  aiTimer = clearNullableTimeout(aiTimer);
+}
+
+/** Schedule AI work; no-ops if New Game / route leave invalidated the generation. */
+function scheduleAI(fn: () => void, delayMs: number): void {
+  scheduleGenerationGated(
+    {
+      clearTimer: clearAiTimer,
+      setTimer: (t: ReturnType<typeof setTimeout> | null) => {
+        aiTimer = t;
+      },
+      getGeneration: () => aiGeneration,
+    },
+    fn,
+    delayMs
+  );
 }
 
 /**
@@ -36,27 +95,41 @@ export interface SDGameController {
  */
 export function initGame(
   container: HTMLElement,
-  vsAI: boolean = false
+  vsAI: boolean = false,
+  difficulty: AIDifficulty = 'medium'
 ): SDGameController {
   injectSDStyles();
+  // Replacement mounts reuse the same container; drop the previous AI timer
+  // so a stale callback cannot repaint the abandoned game.
+  aiGeneration += 1;
+  clearAiTimer();
+  activeContainer = container;
 
   const controller: SDGameController = {
     state: createInitialState(),
     container,
     isAI: vsAI,
     aiPlayer: vsAI ? 'player2' : null,
+    aiDifficulty: difficulty,
     update: () => {},
     newGame: () => {},
   };
 
-  controller.update = () => updateUI(controller);
-  controller.newGame = (vsAI: boolean) => {
+  controller.update = () => {
+    updateUI(controller);
+  };
+  controller.newGame = (nextVsAI: boolean, diff?: AIDifficulty) => {
+    aiGeneration += 1;
+    clearAiTimer();
     controller.state = createInitialState();
-    controller.isAI = vsAI;
-    controller.aiPlayer = vsAI ? 'player2' : null;
+    controller.isAI = nextVsAI;
+    controller.aiPlayer = nextVsAI ? 'player2' : null;
+    controller.aiDifficulty = diff || controller.aiDifficulty;
+    syncOpponentChrome(nextVsAI);
     controller.update();
   };
 
+  syncOpponentChrome(vsAI);
   controller.update();
 
   return controller;
@@ -66,7 +139,14 @@ export function initGame(
  * Update the UI
  */
 function updateUI(controller: SDGameController): void {
+  // Drop paints after destroyGame nulled the mount ref (remount safety).
+  if (!activeContainer || controller.container !== activeContainer) {
+    return;
+  }
+
   const { container, state } = controller;
+  const previousFocus = captureFocusedCell(container);
+  const computerTurn = isComputerTurnPending(controller);
   container.innerHTML = '';
 
   // Main game area
@@ -76,39 +156,58 @@ function updateUI(controller: SDGameController): void {
   // Status
   const status = document.createElement('div');
   status.className = `sd-status ${state.currentPlayer}`;
+  markStatusLive(status);
 
-  if (state.winner) {
-    status.textContent = `${getPlayerName(state.winner)} wins!`;
+  if (state.phase === 'gameOver' && state.winner) {
+    status.textContent = `${seatIcon(state.winner)} ${getPlayerName(state.winner)} wins!`;
+  } else if (state.phase === 'gameOver') {
+    status.textContent = "It's a Draw!";
+  } else if (computerTurn) {
+    status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} (computer) is thinking…`;
   } else if (state.phase === 'rolling') {
-    status.textContent = `${getPlayerName(state.currentPlayer)}'s turn - Roll the dice`;
+    status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)}'s turn - Roll the dice`;
   } else if (state.phase === 'placing') {
     if (state.selectedDomino) {
-      status.textContent = `${getPlayerName(state.currentPlayer)} - Click a valid position to place`;
+      status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} - Click a valid position to place`;
     } else {
-      status.textContent = `${getPlayerName(state.currentPlayer)} - Select a domino to play`;
+      status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} - Select a domino to play`;
     }
   } else if (state.phase === 'passing') {
-    status.textContent = `${getPlayerName(state.currentPlayer)} cannot play - must pass`;
+    status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} cannot play - must pass`;
   }
 
   gameArea.appendChild(status);
 
-  // Winner banner
+  // Winner / draw banner — terminal phase is independent of a non-null winner
   if (state.winner) {
     const banner = document.createElement('div');
-    banner.className = 'sd-winner-banner';
-    banner.textContent = `${getPlayerName(state.winner)} Wins! 🎉`;
+    banner.className = 'sd-winner-banner game-winner-banner';
+    banner.textContent = `${seatIcon(state.winner)} ${getPlayerName(state.winner)} Wins! 🎉`;
+    gameArea.appendChild(banner);
+  } else if (state.phase === 'gameOver') {
+    const banner = document.createElement('div');
+    banner.className = 'sd-winner-banner game-winner-banner';
+    banner.textContent = "It's a Draw!";
     gameArea.appendChild(banner);
   }
 
-  // Dice area
-  gameArea.appendChild(
-    renderDice(
-      state.currentDice,
-      () => handleRoll(controller),
-      state.phase === 'rolling' && !state.winner
-    )
-  );
+  // Dice area — hide human Roll while the computer seat is pending
+  if (computerTurn && state.phase === 'rolling' && !state.currentDice) {
+    const wait = document.createElement('div');
+    wait.className = 'sd-computer-thinking';
+    wait.textContent = 'Computer is thinking…';
+    gameArea.appendChild(wait);
+  } else {
+    gameArea.appendChild(
+      renderDice(
+        state.currentDice,
+        () => {
+          handleRoll(controller);
+        },
+        state.phase === 'rolling' && !state.winner && !computerTurn
+      )
+    );
+  }
 
   // Main layout
   const mainLayout = document.createElement('div');
@@ -118,25 +217,47 @@ function updateUI(controller: SDGameController): void {
   const p1Container = document.createElement('div');
   const p1Label = document.createElement('div');
   p1Label.className = 'sd-hand-label player1';
-  p1Label.textContent = `Blue (${state.hands.player1.length} left)`;
+  p1Label.textContent = `${seatIcon('player1')} Blue (${state.hands.player1.length} left)`;
   p1Container.appendChild(p1Label);
   p1Container.appendChild(
-    renderHand(state, 'player1', (id) => handleDominoClick(controller, id))
+    renderHand(
+      state,
+      'player1',
+      (id) => {
+        handleDominoClick(controller, id);
+      },
+      {
+        allowInput: !computerTurn,
+      }
+    )
   );
 
   // Board
-  const board = renderBoard(state, (pos, orientation) =>
-    handleCellClick(controller, pos, orientation)
+  const board = renderBoard(
+    state,
+    (pos, orientation) => {
+      handleCellClick(controller, pos, orientation);
+    },
+    { allowInput: !computerTurn }
   );
 
   // Player 2 hand
   const p2Container = document.createElement('div');
   const p2Label = document.createElement('div');
   p2Label.className = 'sd-hand-label player2';
-  p2Label.textContent = `Red (${state.hands.player2.length} left)`;
+  p2Label.textContent = `${seatIcon('player2')} Red (${state.hands.player2.length} left)`;
   p2Container.appendChild(p2Label);
   p2Container.appendChild(
-    renderHand(state, 'player2', (id) => handleDominoClick(controller, id))
+    renderHand(
+      state,
+      'player2',
+      (id) => {
+        handleDominoClick(controller, id);
+      },
+      {
+        allowInput: !computerTurn,
+      }
+    )
   );
 
   mainLayout.appendChild(p1Container);
@@ -149,31 +270,28 @@ function updateUI(controller: SDGameController): void {
   const controls = document.createElement('div');
   controls.className = 'sd-controls';
 
-  if (state.phase === 'passing') {
+  if (state.phase === 'passing' && !computerTurn) {
     const passBtn = document.createElement('button');
     passBtn.className = 'sd-pass-btn';
     passBtn.textContent = 'Pass Turn';
-    passBtn.addEventListener('click', () => handlePass(controller));
+    passBtn.addEventListener('click', () => {
+      handlePass(controller);
+    });
     controls.appendChild(passBtn);
   }
 
-  const newGameBtn = document.createElement('button');
-  newGameBtn.className = 'sd-roll-btn';
-  newGameBtn.style.background = 'linear-gradient(135deg, #2196f3, #1976d2)';
-  newGameBtn.textContent = 'New Game';
-  newGameBtn.addEventListener('click', () => controller.newGame(controller.isAI));
-  controls.appendChild(newGameBtn);
-
-  gameArea.appendChild(controls);
+  // New Game lives only in shared header chrome (#new-game-btn + modal)
+  if (controls.childElementCount > 0) {
+    gameArea.appendChild(controls);
+  }
   container.appendChild(gameArea);
+  restoreGridFocus(container, previousFocus);
 
   // AI turn
-  if (
-    controller.isAI &&
-    controller.aiPlayer === state.currentPlayer &&
-    !state.winner
-  ) {
-    setTimeout(() => makeAIMove(controller), 800);
+  if (computerTurn) {
+    scheduleAI(() => {
+      makeAIMove(controller);
+    }, 800);
   }
 }
 
@@ -181,14 +299,32 @@ function updateUI(controller: SDGameController): void {
  * Handle dice roll
  */
 function handleRoll(controller: SDGameController): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
+
+  if (tutorialManager.getIsActive()) {
+    tutorialManager.handleAction('click', { selector: '.sd-roll-btn' });
+  }
+
   controller.state = doRollDice(controller.state);
   controller.update();
+
+  if (tutorialManager.getIsActive()) {
+    tutorialManager.refreshHighlight();
+  }
 }
 
 /**
  * Handle domino selection
  */
-function handleDominoClick(controller: SDGameController, dominoId: string): void {
+function handleDominoClick(
+  controller: SDGameController,
+  dominoId: string
+): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   controller.state = selectDomino(controller.state, dominoId);
   controller.update();
 }
@@ -201,6 +337,9 @@ function handleCellClick(
   position: BoardPosition,
   orientation: 'horizontal' | 'vertical'
 ): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   controller.state = placeDomino(controller.state, position, orientation);
   controller.update();
 }
@@ -209,6 +348,9 @@ function handleCellClick(
  * Handle pass
  */
 function handlePass(controller: SDGameController): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   controller.state = passTurn(controller.state);
   controller.update();
 }
@@ -218,18 +360,22 @@ function handlePass(controller: SDGameController): void {
 // =============================================================================
 
 /**
- * Make an AI move
+ * Make an AI move using the AI module
  */
 function makeAIMove(controller: SDGameController): void {
-  const { state } = controller;
+  const { state, aiPlayer, aiDifficulty } = controller;
 
-  if (state.winner) return;
+  if (state.phase === 'gameOver' || state.winner || !aiPlayer) {
+    return;
+  }
 
   // Roll dice if needed
   if (state.phase === 'rolling') {
     controller.state = doRollDice(state);
     controller.update();
-    setTimeout(() => makeAIMove(controller), 600);
+    scheduleAI(() => {
+      makeAIMove(controller);
+    }, 600);
     return;
   }
 
@@ -240,35 +386,13 @@ function makeAIMove(controller: SDGameController): void {
     return;
   }
 
-  // Find best move
+  // Get AI move from the module
   if (state.phase === 'placing' && state.currentDice) {
-    const sum = getDiceSum(state.currentDice);
-    const hand = state.hands[state.currentPlayer];
+    const move = getAIMove(state, aiPlayer, aiDifficulty);
 
-    // Find all playable dominoes and their placements
-    const moves: Array<{
-      domino: typeof hand[0];
-      placement: { position: BoardPosition; orientation: 'horizontal' | 'vertical' };
-      score: number;
-    }> = [];
-
-    for (const domino of hand) {
-      const placements = getValidPlacements(state, domino, sum);
-      for (const placement of placements) {
-        // Score: prefer getting rid of higher pip counts
-        const score = domino.face1 + domino.face2 + Math.random() * 2;
-        moves.push({ domino, placement, score });
-      }
-    }
-
-    if (moves.length > 0) {
-      // Pick best move
-      moves.sort((a, b) => b.score - a.score);
-      const best = moves[0];
-
-      // Select domino then place
-      let newState = selectDomino(state, best.domino.id);
-      newState = placeDomino(newState, best.placement.position, best.placement.orientation);
+    if (move) {
+      let newState = selectDomino(state, move.dominoId);
+      newState = placeDomino(newState, move.position, move.orientation);
       controller.state = newState;
       controller.update();
     }
@@ -289,6 +413,43 @@ export function newGameVsHuman(container: HTMLElement): SDGameController {
 /**
  * Create a new game vs AI
  */
-export function newGameVsAI(container: HTMLElement): SDGameController {
-  return initGame(container, true);
+export function newGameVsAI(
+  container: HTMLElement,
+  difficulty: AIDifficulty = 'medium'
+): SDGameController {
+  return initGame(container, true, difficulty);
+}
+
+// Start the tutorial (Next-only; How-to modal remains available)
+export function startTutorial(): void {
+  if (!activeContainer) {
+    return;
+  }
+  newGameVsHuman(activeContainer);
+
+  const unsubscribe = tutorialManager.on((event) => {
+    if (event.type === 'completed' || event.type === 'exited') {
+      unsubscribe();
+      if (event.type === 'completed' && activeContainer) {
+        newGameVsHuman(activeContainer);
+      }
+    }
+  });
+
+  tutorialManager.start(sumDominoesTutorial);
+}
+
+// Check if tutorial is active
+export function isTutorialActive(): boolean {
+  return tutorialManager.getIsActive();
+}
+
+/** Tip-held destroy hook — cancel AI timers and drop mount DOM/listeners. */
+export function destroyGame(): void {
+  aiGeneration += 1;
+  clearAiTimer();
+  if (activeContainer) {
+    clearElement(activeContainer);
+  }
+  activeContainer = null;
 }

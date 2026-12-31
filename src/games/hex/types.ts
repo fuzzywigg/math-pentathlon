@@ -42,7 +42,9 @@ export function createEmptyBoard(size: number = DEFAULT_BOARD_SIZE): HexBoard {
 }
 
 // Create initial game state
-export function createInitialState(boardSize: number = DEFAULT_BOARD_SIZE): HexGameState {
+export function createInitialState(
+  boardSize: number = DEFAULT_BOARD_SIZE
+): HexGameState {
   return {
     board: createEmptyBoard(boardSize),
     currentPlayer: 'player1',
@@ -53,6 +55,4 @@ export function createInitialState(boardSize: number = DEFAULT_BOARD_SIZE): HexG
 }
 
 // Get the opponent player
-export function getOpponent(player: Player): Player {
-  return player === 'player1' ? 'player2' : 'player1';
-}
+export { getOpponentSeat as getOpponent } from '../../core/seats';

@@ -2,14 +2,25 @@
 // Renders the attribute logic board and cards
 
 import {
-  StarsState,
-  AttributeCard,
-  Player,
+  type StarsState,
+  type AttributeCard,
+  type Player,
   CONFIG,
   COLOR_VALUES,
   countDifferences,
 } from './types';
 import { getValidPlacements } from './rules';
+import { seatIcon } from '../../ui/player-colors';
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  markBoardAsGrid,
+  bindGridNavigation,
+  bindCellActivateKeys,
+  makeCellFocusable,
+  collectGridCells,
+  applyRovingTabindex,
+} from '../../ui/board-a11y';
 
 // =============================================================================
 // Style Injection
@@ -18,7 +29,9 @@ import { getValidPlacements } from './rules';
 let stylesInjected = false;
 
 export function injectStarsStyles(): void {
-  if (stylesInjected) return;
+  if (stylesInjected) {
+    return;
+  }
   stylesInjected = true;
 
   const style = document.createElement('style');
@@ -41,12 +54,24 @@ export function injectStarsStyles(): void {
 
     .stars-status.player1 {
       background: rgba(25, 118, 210, 0.2);
-      color: #1976d2;
+      color: var(--color-player1, #1976d2);
     }
 
     .stars-status.player2 {
       background: rgba(229, 57, 53, 0.2);
-      color: #e53935;
+      color: var(--color-player2, #e53935);
+    }
+
+    [data-opponent="ai"] .stars-status.player2 {
+      background: rgba(139, 92, 246, 0.2);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .stars-status.player1 {
+      background: rgba(139, 92, 246, 0.2);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .stars-status.player2 {
+      background: rgba(229, 57, 53, 0.2);
     }
 
     .stars-scores {
@@ -63,12 +88,24 @@ export function injectStarsStyles(): void {
 
     .stars-score.player1 {
       background: rgba(25, 118, 210, 0.15);
-      color: #1976d2;
+      color: var(--color-player1, #1976d2);
     }
 
     .stars-score.player2 {
       background: rgba(229, 57, 53, 0.15);
-      color: #e53935;
+      color: var(--color-player2, #e53935);
+    }
+
+    [data-opponent="ai"] .stars-score.player2 {
+      background: rgba(139, 92, 246, 0.15);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .stars-score.player1 {
+      background: rgba(139, 92, 246, 0.15);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .stars-score.player2 {
+      background: rgba(229, 57, 53, 0.15);
     }
 
     .stars-main-layout {
@@ -139,6 +176,18 @@ export function injectStarsStyles(): void {
       box-shadow: inset 0 0 0 2px rgba(229, 57, 53, 0.5);
     }
 
+    [data-opponent="ai"] .stars-cell.player2 {
+      box-shadow: inset 0 0 0 2px rgba(139, 92, 246, 0.5);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .stars-cell.player1 {
+      box-shadow: inset 0 0 0 2px rgba(139, 92, 246, 0.5);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .stars-cell.player2 {
+      box-shadow: inset 0 0 0 2px rgba(229, 57, 53, 0.5);
+    }
+
     .stars-hand-container {
       background: #2d2d2d;
       padding: 1rem;
@@ -151,8 +200,8 @@ export function injectStarsStyles(): void {
       text-align: center;
     }
 
-    .stars-hand-label.player1 { color: #1976d2; }
-    .stars-hand-label.player2 { color: #e53935; }
+    .stars-hand-label.player1 { color: var(--color-player1, #1976d2); }
+    .stars-hand-label.player2 { color: var(--color-player2, #e53935); }
 
     .stars-hand {
       display: flex;
@@ -261,8 +310,8 @@ export function injectStarsStyles(): void {
       border-bottom: none;
     }
 
-    .stars-move-item.player1 { color: #64b5f6; }
-    .stars-move-item.player2 { color: #ef9a9a; }
+    .stars-move-item.player1 { color: var(--color-player1, #64b5f6); }
+    .stars-move-item.player2 { color: var(--color-player2, #ef9a9a); }
 
     .stars-tooltip {
       position: absolute;
@@ -274,6 +323,33 @@ export function injectStarsStyles(): void {
       z-index: 100;
       pointer-events: none;
       white-space: nowrap;
+    }
+
+    /* q-mp-054: gate decorative pulse / scale under OS + in-app reduced-motion */
+    @media (prefers-reduced-motion: reduce) {
+      .stars-winner-banner {
+        animation: none !important;
+      }
+      .stars-cell,
+      .stars-card,
+      .stars-btn {
+        transition: none !important;
+      }
+      .stars-card.selected {
+        transform: none;
+      }
+    }
+
+    html[data-reduced-motion='true'] .stars-winner-banner {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .stars-cell,
+    html[data-reduced-motion='true'] .stars-card,
+    html[data-reduced-motion='true'] .stars-btn {
+      transition: none !important;
+    }
+    html[data-reduced-motion='true'] .stars-card.selected {
+      transform: none;
     }
   `;
   document.head.appendChild(style);
@@ -375,42 +451,76 @@ function renderCardSVG(card: AttributeCard, size: number = 50): SVGSVGElement {
 // Board Rendering
 // =============================================================================
 
+export interface StarsBoardRenderOptions {
+  /** When false, suppress placement highlights and activate handlers (AI seat). */
+  allowInput?: boolean;
+}
+
 /**
  * Render the game board
  */
 export function renderBoard(
   state: StarsState,
-  onCellClick: (row: number, col: number) => void
+  onCellClick: (row: number, col: number) => void,
+  options: StarsBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'stars-board-container';
 
   const board = document.createElement('div');
   board.className = 'stars-board';
+  markBoardAsGrid(board);
 
-  const validPlacements = state.phase === 'placingCard' ? getValidPlacements(state) : [];
+  const validPlacements =
+    allowInput && state.phase === 'placingCard'
+      ? getValidPlacements(state)
+      : [];
   const validSet = new Set(validPlacements.map((p) => `${p.row},${p.col}`));
 
   for (let row = 0; row < CONFIG.BOARD_SIZE; row++) {
     for (let col = 0; col < CONFIG.BOARD_SIZE; col++) {
-      const cell = state.cells[row][col];
+      // CONFIG.BOARD_SIZE rows/cols are always allocated; narrow after indexed access.
+      const cellRow = state.cells[row];
+      if (cellRow === undefined) {
+        continue;
+      }
+      const cell = cellRow[col];
+      if (cell === undefined) {
+        continue;
+      }
       const cellEl = document.createElement('div');
       cellEl.className = 'stars-cell';
+      cellEl.dataset.row = String(row);
+      cellEl.dataset.col = String(col);
 
-      if (cell.isStar) cellEl.classList.add('star');
-      if (cell.owner) cellEl.classList.add(cell.owner);
-      if (state.lastMove && state.lastMove.row === row && state.lastMove.col === col) {
+      if (cell.isStar) {
+        cellEl.classList.add('star');
+      }
+      if (cell.owner) {
+        cellEl.classList.add(cell.owner);
+      }
+      if (state.lastMove?.row === row && state.lastMove.col === col) {
         cellEl.classList.add('last-move');
       }
 
       const isValid = validSet.has(`${row},${col}`);
       if (isValid) {
         cellEl.classList.add('valid');
-        cellEl.addEventListener('click', () => onCellClick(row, col));
+        const activate = () => {
+          onCellClick(row, col);
+        };
+        cellEl.addEventListener('click', activate);
+        bindCellActivateKeys(cellEl, activate);
 
         // Show score preview on hover
         if (state.selectedCard) {
-          const previewScore = calculatePreviewScore(state, state.selectedCard, row, col);
+          const previewScore = calculatePreviewScore(
+            state,
+            state.selectedCard,
+            row,
+            col
+          );
           cellEl.title = `+${previewScore} points`;
         }
       }
@@ -420,10 +530,28 @@ export function renderBoard(
         cellEl.appendChild(cardSvg);
       }
 
+      const owner = cell.owner ? getPlayerName(cell.owner) : undefined;
+      const piece = cell.card
+        ? `${cell.card.size} ${cell.card.thickness} ${cell.card.color} ${cell.card.shape}`
+        : undefined;
+      makeGridCell(
+        cellEl,
+        buildCellAriaLabel({
+          coord: `${row},${col}`,
+          empty: !cell.card,
+          owner,
+          piece,
+          validPlacement: isValid,
+          extras: cell.isStar ? ['star'] : undefined,
+        })
+      );
+
       board.appendChild(cellEl);
     }
   }
 
+  bindGridNavigation(board);
+  applyRovingTabindex(collectGridCells(board));
   container.appendChild(board);
   return container;
 }
@@ -437,14 +565,24 @@ function calculatePreviewScore(
   row: number,
   col: number
 ): number {
-  const cell = state.cells[row][col];
+  // ratchet: caller passes in-bounds row/col on dense BOARD_SIZE grid.
+  const cellRow = state.cells[row];
+  const cell = cellRow?.[col];
+  if (cell === undefined) {
+    return 0;
+  }
   let score = 0;
 
   const directions = [
-    [-1, -1], [-1, 0], [-1, 1],
-    [0, -1], [0, 1],
-    [1, -1], [1, 0], [1, 1],
-  ];
+    [-1, -1],
+    [-1, 0],
+    [-1, 1],
+    [0, -1],
+    [0, 1],
+    [1, -1],
+    [1, 0],
+    [1, 1],
+  ] as const;
 
   for (const [dr, dc] of directions) {
     const adjRow = row + dr;
@@ -456,14 +594,17 @@ function calculatePreviewScore(
       adjCol >= 0 &&
       adjCol < CONFIG.BOARD_SIZE
     ) {
-      const adjCell = state.cells[adjRow][adjCol];
-      if (adjCell.card) {
+      const adjRowCells = state.cells[adjRow];
+      const adjCell = adjRowCells?.[adjCol];
+      if (adjCell?.card) {
         score += countDifferences(card, adjCell.card);
       }
     }
   }
 
-  if (cell.isStar) score *= 2;
+  if (cell.isStar) {
+    score *= 2;
+  }
   return score;
 }
 
@@ -477,14 +618,16 @@ function calculatePreviewScore(
 export function renderPlayerHand(
   state: StarsState,
   player: Player,
-  onCardClick: (cardId: string) => void
+  onCardClick: (cardId: string) => void,
+  options: StarsBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'stars-hand-container';
 
   const label = document.createElement('div');
   label.className = `stars-hand-label ${player}`;
-  label.textContent = `${getPlayerName(player)}'s Hand`;
+  label.textContent = `${seatIcon(player)} ${getPlayerName(player)}'s Hand`;
   container.appendChild(label);
 
   const hand = document.createElement('div');
@@ -497,7 +640,7 @@ export function renderPlayerHand(
     const cardEl = document.createElement('div');
     cardEl.className = 'stars-card';
 
-    if (!isCurrentPlayer || state.phase === 'gameOver') {
+    if (!isCurrentPlayer || state.phase === 'gameOver' || !allowInput) {
       cardEl.classList.add('disabled');
     }
 
@@ -509,10 +652,32 @@ export function renderPlayerHand(
     cardEl.appendChild(cardSvg);
 
     // Tooltip showing attributes
-    cardEl.title = `${card.size} ${card.thickness} ${card.color} ${card.shape}`;
+    const attrs = `${card.size} ${card.thickness} ${card.color} ${card.shape}`;
+    cardEl.title = attrs;
 
-    if (isCurrentPlayer && state.phase !== 'gameOver') {
-      cardEl.addEventListener('click', () => onCardClick(card.id));
+    const canSelect =
+      allowInput && isCurrentPlayer && state.phase !== 'gameOver';
+    if (canSelect) {
+      const activate = () => {
+        onCardClick(card.id);
+      };
+      cardEl.addEventListener('click', activate);
+      bindCellActivateKeys(cardEl, activate);
+    }
+
+    makeCellFocusable(
+      cardEl,
+      buildCellAriaLabel({
+        coord: attrs,
+        extras: [
+          state.selectedCard?.id === card.id ? 'selected' : '',
+          !canSelect ? 'disabled' : '',
+        ].filter(Boolean),
+      })
+    );
+    if (!canSelect) {
+      cardEl.setAttribute('tabindex', '-1');
+      cardEl.setAttribute('aria-disabled', 'true');
     }
 
     hand.appendChild(cardEl);
@@ -535,11 +700,11 @@ export function renderScores(state: StarsState): HTMLElement {
 
   const p1Score = document.createElement('div');
   p1Score.className = 'stars-score player1';
-  p1Score.textContent = `Blue: ${state.playerScores.player1} / ${CONFIG.TARGET_SCORE}`;
+  p1Score.textContent = `${seatIcon('player1')} Blue: ${state.playerScores.player1} / ${CONFIG.TARGET_SCORE}`;
 
   const p2Score = document.createElement('div');
   p2Score.className = 'stars-score player2';
-  p2Score.textContent = `Red: ${state.playerScores.player2} / ${CONFIG.TARGET_SCORE}`;
+  p2Score.textContent = `${seatIcon('player2')} Red: ${state.playerScores.player2} / ${CONFIG.TARGET_SCORE}`;
 
   container.appendChild(p1Score);
   container.appendChild(p2Score);
@@ -563,7 +728,11 @@ export function renderMoveHistory(state: StarsState): HTMLElement {
   container.appendChild(title);
 
   for (let i = state.moveHistory.length - 1; i >= 0; i--) {
+    // ratchet: i walks existing indices of moveHistory.
     const move = state.moveHistory[i];
+    if (move === undefined) {
+      continue;
+    }
     const moveEl = document.createElement('div');
     moveEl.className = `stars-move-item ${move.player}`;
 

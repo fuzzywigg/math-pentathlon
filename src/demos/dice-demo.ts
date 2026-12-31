@@ -1,12 +1,17 @@
+import { clearElement } from '../core/dom-security';
 // Dice System Demo - Test page for dice functionality
 
-import { DiceSelector, COMMON_DICE_SETS, rollMultiple, renderRollResult } from '../core/dice';
+import { renderRollResult } from '../core/dice/dice-ui';
+import { DiceSelector } from '../core/dice/dice-selector';
+import { rollMultiple } from '../core/dice/roller';
+import { COMMON_DICE_SETS } from '../core/dice/types';
 
 export function renderDiceDemo(container: HTMLElement): void {
-  container.innerHTML = '';
+  clearElement(container);
 
   const wrapper = document.createElement('div');
   wrapper.className = 'dice-demo';
+  // trusted constant markup
   wrapper.innerHTML = `
     <style>
       .dice-demo {
@@ -127,46 +132,69 @@ export function renderDiceDemo(container: HTMLElement): void {
   container.appendChild(wrapper);
 
   // Quick roll buttons
-  const quickRollResult = wrapper.querySelector('#quick-roll-result') as HTMLElement;
-  wrapper.querySelectorAll('.quick-roll-btn').forEach(btn => {
+  const quickRollResult = wrapper.querySelector(
+    '#quick-roll-result'
+  ) as HTMLElement;
+  wrapper.querySelectorAll('.quick-roll-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const diceType = btn.getAttribute('data-dice') as 'd6' | 'd20' | 'd10';
-      const count = parseInt(btn.getAttribute('data-count') || '1');
+      const count = parseInt(btn.getAttribute('data-count') || '1', 10);
       const result = rollMultiple(diceType, count);
       renderRollResult(result, quickRollResult, { showTotal: true });
     });
   });
 
   // Interactive selector - 2d6
-  const selector2d6Container = wrapper.querySelector('#selector-2d6') as HTMLElement;
+  const selector2d6Container = wrapper.querySelector(
+    '#selector-2d6'
+  ) as HTMLElement;
   const log2d6 = wrapper.querySelector('#log-2d6') as HTMLElement;
 
+  const standardDice = COMMON_DICE_SETS.standard;
   new DiceSelector(selector2d6Container, {
-    diceSet: COMMON_DICE_SETS.standard,
+    ...(standardDice !== undefined ? { diceSet: standardDice } : {}),
     multiSelect: true,
     onSelectionChange: (dice, sum) => {
-      addLog(log2d6, `Selection changed: ${dice.map(d => d.value).join(' + ')} = ${sum}`);
+      addLog(
+        log2d6,
+        `Selection changed: ${dice.map((d) => d.value).join(' + ')} = ${sum}`
+      );
     },
     onRollComplete: (result) => {
-      addLog(log2d6, `Rolled: [${result.dice.map(d => d.value).join(', ')}] Total: ${result.total}`);
+      addLog(
+        log2d6,
+        `Rolled: [${result.rolls.map((d) => d.value).join(', ')}] Total: ${result.total}`
+      );
     },
     onConfirm: (selectedDice, sum) => {
-      addLog(log2d6, `✓ Confirmed: ${selectedDice.map(d => d.value).join(' + ')} = ${sum}`);
+      addLog(
+        log2d6,
+        `✓ Confirmed: ${selectedDice.map((d) => d.value).join(' + ')} = ${sum}`
+      );
     },
   });
 
   // Interactive selector - Polyhedral
-  const selectorPolyContainer = wrapper.querySelector('#selector-poly') as HTMLElement;
+  const selectorPolyContainer = wrapper.querySelector(
+    '#selector-poly'
+  ) as HTMLElement;
   const logPoly = wrapper.querySelector('#log-poly') as HTMLElement;
 
+  const primeGoldDice = COMMON_DICE_SETS.primeGold;
   new DiceSelector(selectorPolyContainer, {
-    diceSet: COMMON_DICE_SETS.primeGold,
+    ...(primeGoldDice !== undefined ? { diceSet: primeGoldDice } : {}),
     multiSelect: true,
     onSelectionChange: (dice, sum) => {
-      addLog(logPoly, `Selection: ${dice.map(d => `${d.type}:${d.value}`).join(', ')} = ${sum}`);
+      addLog(
+        logPoly,
+        `Selection: ${dice.map((d) => `${d.diceType}:${d.value}`).join(', ')} = ${sum}`
+      );
     },
     onRollComplete: (result) => {
-      addLog(logPoly, `Rolled: ${result.dice.map(d => `${d.type}:${d.value}`).join(', ')}`);
+      addLog(
+        logPoly,
+        `Rolled: ${result.rolls.map((d) => `${d.diceType}:${d.value}`).join(', ')}`
+      );
     },
     onConfirm: (_dice, sum) => {
       addLog(logPoly, `✓ Confirmed sum: ${sum}`);
@@ -174,10 +202,13 @@ export function renderDiceDemo(container: HTMLElement): void {
   });
 
   // Possible sums display
-  const selectorSumsContainer = wrapper.querySelector('#selector-sums') as HTMLElement;
+  const selectorSumsContainer = wrapper.querySelector(
+    '#selector-sums'
+  ) as HTMLElement;
 
+  const tripleDice = COMMON_DICE_SETS.triple;
   new DiceSelector(selectorSumsContainer, {
-    diceSet: COMMON_DICE_SETS.triple,
+    ...(tripleDice !== undefined ? { diceSet: tripleDice } : {}),
     multiSelect: true,
     showPossibleSums: true,
     autoRoll: true,
@@ -192,6 +223,10 @@ function addLog(container: HTMLElement, message: string): void {
 
   // Keep only last 20 entries
   while (container.children.length > 20) {
-    container.removeChild(container.lastChild!);
+    const last = container.lastChild;
+    if (last === null) {
+      break;
+    }
+    container.removeChild(last);
   }
 }

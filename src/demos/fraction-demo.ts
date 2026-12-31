@@ -2,7 +2,7 @@
 // Interactive demo for testing fraction arithmetic and visualization
 
 import {
-  Fraction,
+  type Fraction,
   COMMON_FRACTIONS,
   FRACTION_COLORS,
 } from '../core/fractions/types';
@@ -25,9 +25,16 @@ import {
 } from '../core/fractions/fraction-bar-ui';
 import { navigate } from '../core/router';
 
+import {
+  clearElement,
+  replaceWithSafeHtml,
+  safeHtml,
+} from '../core/dom-security';
+
 export function renderFractionDemo(container: HTMLElement): void {
   injectFractionBarStyles();
 
+  // trusted constant markup
   container.innerHTML = `
     <header class="game-header">
       <button id="back-btn" class="back-button" aria-label="Back to game list">← Back</button>
@@ -437,7 +444,9 @@ export function renderFractionDemo(container: HTMLElement): void {
   // Wire up back button
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
-    backBtn.addEventListener('click', () => navigate('/'));
+    backBtn.addEventListener('click', () => {
+      navigate('/');
+    });
   }
 
   // Render visual fraction bars
@@ -521,7 +530,9 @@ function setupArithmeticCalculator(): void {
 
   opBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      opBtns.forEach((b) => b.classList.remove('selected'));
+      opBtns.forEach((b) => {
+        b.classList.remove('selected');
+      });
       btn.classList.add('selected');
       currentOp = (btn as HTMLElement).dataset.op as typeof currentOp;
     });
@@ -533,7 +544,9 @@ function setupArithmeticCalculator(): void {
 
     if (!a || !b) {
       if (resultContainer) {
-        resultContainer.innerHTML = '<p style="color: red;">Invalid fraction format. Use format like "3/4" or "1 1/2"</p>';
+        // trusted constant markup
+        resultContainer.innerHTML =
+          '<p style="color: red;">Invalid fraction format. Use format like "3/4" or "1 1/2"</p>';
       }
       return;
     }
@@ -541,16 +554,24 @@ function setupArithmeticCalculator(): void {
     const result = performOperation(a, b, currentOp);
 
     if (resultContainer) {
-      const stepsHtml = result.steps?.map((s) => `<div>${s}</div>`).join('') || '';
+      const stepsFrag = document.createDocumentFragment();
+      for (const s of result.steps ?? []) {
+        const stepEl = document.createElement('div');
+        stepEl.textContent = s;
+        stepsFrag.appendChild(stepEl);
+      }
 
-      resultContainer.innerHTML = `
-        <div class="steps">${stepsHtml}</div>
+      replaceWithSafeHtml(
+        resultContainer,
+        safeHtml`
+        <div class="steps">${stepsFrag}</div>
         <div class="final-result">${formatFraction(result.simplified)} = ${result.decimal.toFixed(4)}</div>
         <div class="visual-result">
           <span>Visual:</span>
           <div id="result-bar"></div>
         </div>
-      `;
+      `
+      );
 
       const barContainer = document.getElementById('result-bar');
       if (barContainer) {
@@ -570,15 +591,19 @@ function setupArithmeticCalculator(): void {
 
 function setupInteractiveBar(): void {
   const container = document.getElementById('interactive-bar');
-  const denominatorSelect = document.getElementById('denominator-select') as HTMLSelectElement;
+  const denominatorSelect = document.getElementById(
+    'denominator-select'
+  ) as HTMLSelectElement;
   const valueDisplay = document.getElementById('interactive-value');
 
   let currentDenom = 4;
   let currentNumer = 1;
 
   function renderInteractive(): void {
-    if (!container) return;
-    container.innerHTML = '';
+    if (!container) {
+      return;
+    }
+    clearElement(container);
 
     const bar = createInteractiveFractionBar(
       { numerator: currentNumer, denominator: currentDenom },
@@ -600,7 +625,10 @@ function setupInteractiveBar(): void {
     currentDenom = parseInt(denominatorSelect.value, 10);
     currentNumer = Math.min(currentNumer, currentDenom);
     if (valueDisplay) {
-      valueDisplay.textContent = formatFraction({ numerator: currentNumer, denominator: currentDenom });
+      valueDisplay.textContent = formatFraction({
+        numerator: currentNumer,
+        denominator: currentDenom,
+      });
     }
     renderInteractive();
   });
@@ -620,13 +648,15 @@ function setupComparison(): void {
 
     if (!a || !b) {
       if (resultContainer) {
-        resultContainer.innerHTML = '<p style="color: red;">Invalid fraction format</p>';
+        // trusted constant markup
+        resultContainer.innerHTML =
+          '<p style="color: red;">Invalid fraction format</p>';
       }
       return;
     }
 
     if (resultContainer) {
-      resultContainer.innerHTML = '';
+      clearElement(resultContainer);
 
       const comparison = renderFractionComparison(a, b, {
         width: 150,
@@ -670,21 +700,23 @@ function setupEquivalentFinder(): void {
 
     if (!fraction) {
       if (resultContainer) {
-        resultContainer.innerHTML = '<p style="color: red;">Invalid fraction format</p>';
+        // trusted constant markup
+        resultContainer.innerHTML =
+          '<p style="color: red;">Invalid fraction format</p>';
       }
       return;
     }
 
     const simplified = simplify(fraction);
-    const targetDenoms = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24];
-    const equivalents = findEquivalentFractions(simplified, targetDenoms);
+    const equivalents = findEquivalentFractions(simplified, 24);
 
     if (resultContainer) {
-      resultContainer.innerHTML = '';
+      clearElement(resultContainer);
 
       // Show simplified form first
       const simplifiedItem = document.createElement('div');
       simplifiedItem.className = 'equivalent-item';
+      // trusted constant markup
       simplifiedItem.innerHTML = `
         <span>Simplified</span>
       `;
@@ -700,10 +732,13 @@ function setupEquivalentFinder(): void {
 
       // Show equivalent fractions
       equivalents.forEach((eq) => {
-        if (!areEquivalent(eq, simplified) || eq.denominator !== simplified.denominator) {
+        if (
+          !areEquivalent(eq, simplified) ||
+          eq.denominator !== simplified.denominator
+        ) {
           const item = document.createElement('div');
           item.className = 'equivalent-item';
-          item.innerHTML = `<span>/ ${eq.denominator}</span>`;
+          replaceWithSafeHtml(item, safeHtml`<span>/ ${eq.denominator}</span>`);
 
           const bar = renderFractionBar(eq, {
             style: 'horizontal',
@@ -725,7 +760,9 @@ function setupEquivalentFinder(): void {
 
 function renderFractionGallery(): void {
   const gallery = document.getElementById('fraction-gallery');
-  if (!gallery) return;
+  if (!gallery) {
+    return;
+  }
 
   COMMON_FRACTIONS.forEach((f) => {
     const item = document.createElement('div');

@@ -1,6 +1,6 @@
 // Alignment Highlighting UI Utilities
 
-import { GridPosition, AlignmentResult, Region } from './types';
+import type { GridPosition, AlignmentResult, Region } from './types';
 
 /** Highlight style configuration */
 export interface HighlightStyle {
@@ -110,6 +110,32 @@ export function getHighlightStyles(): string {
         stroke-dashoffset: 0;
       }
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .highlight-winning,
+      .highlight-threat,
+      .highlight-line.animated {
+        animation: none !important;
+      }
+      .highlight-line.animated {
+        stroke-dashoffset: 0;
+      }
+      .alignment-highlight {
+        transition: none !important;
+      }
+    }
+
+    html[data-reduced-motion='true'] .highlight-winning,
+    html[data-reduced-motion='true'] .highlight-threat,
+    html[data-reduced-motion='true'] .highlight-line.animated {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .highlight-line.animated {
+      stroke-dashoffset: 0;
+    }
+    html[data-reduced-motion='true'] .alignment-highlight {
+      transition: none !important;
+    }
   `;
 }
 
@@ -127,7 +153,7 @@ export function createHighlightOverlay(
   style: HighlightStyle = HIGHLIGHT_STYLES.selected
 ): SVGGElement {
   const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  group.setAttribute('class', `alignment-highlight ${style.className || ''}`);
+  group.setAttribute('class', `alignment-highlight ${style.className ?? ''}`);
 
   for (const pos of positions) {
     const { x, y } = cellToPixel(pos.row, pos.col);
@@ -137,10 +163,10 @@ export function createHighlightOverlay(
     rect.setAttribute('y', String(y - cellSize.height / 2));
     rect.setAttribute('width', String(cellSize.width));
     rect.setAttribute('height', String(cellSize.height));
-    rect.setAttribute('fill', style.fillColor || 'transparent');
-    rect.setAttribute('fill-opacity', String(style.fillOpacity || 0.2));
-    rect.setAttribute('stroke', style.strokeColor || 'transparent');
-    rect.setAttribute('stroke-width', String(style.strokeWidth || 0));
+    rect.setAttribute('fill', style.fillColor ?? 'transparent');
+    rect.setAttribute('fill-opacity', String(style.fillOpacity ?? 0.2));
+    rect.setAttribute('stroke', style.strokeColor ?? 'transparent');
+    rect.setAttribute('stroke-width', String(style.strokeWidth ?? 0));
     rect.setAttribute('rx', '4');
     rect.setAttribute('ry', '4');
 
@@ -166,10 +192,13 @@ export function createAlignmentLine(
   line.setAttribute('y1', String(startPixel.y));
   line.setAttribute('x2', String(endPixel.x));
   line.setAttribute('y2', String(endPixel.y));
-  line.setAttribute('stroke', style.strokeColor || '#4caf50');
-  line.setAttribute('stroke-width', String((style.strokeWidth || 2) * 2));
+  line.setAttribute('stroke', style.strokeColor ?? '#4caf50');
+  line.setAttribute('stroke-width', String((style.strokeWidth ?? 2) * 2));
   line.setAttribute('stroke-linecap', 'round');
-  line.setAttribute('class', `highlight-line ${style.animate ? 'animated' : ''}`);
+  line.setAttribute(
+    'class',
+    `highlight-line ${style.animate ? 'animated' : ''}`
+  );
 
   return line;
 }
@@ -184,7 +213,7 @@ export function createAlignmentHighlight(
   style: HighlightStyle = HIGHLIGHT_STYLES.winning
 ): SVGGElement {
   const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-  group.setAttribute('class', `alignment-highlight ${style.className || ''}`);
+  group.setAttribute('class', `alignment-highlight ${style.className ?? ''}`);
 
   // Add cell highlights
   const cellHighlights = createHighlightOverlay(
@@ -223,24 +252,33 @@ export function createPathHighlight(
   style: HighlightStyle = HIGHLIGHT_STYLES.path
 ): SVGPathElement {
   if (path.length < 2) {
-    const emptyPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const emptyPath = document.createElementNS(
+      'http://www.w3.org/2000/svg',
+      'path'
+    );
     emptyPath.setAttribute('d', '');
     return emptyPath;
   }
 
-  const points = path.map(pos => cellToPixel(pos.row, pos.col));
-  const pathData = points.map((p, i) =>
-    `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`
-  ).join(' ');
+  const points = path.map((pos) => cellToPixel(pos.row, pos.col));
+  const pathData = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+    .join(' ');
 
-  const pathElement = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const pathElement = document.createElementNS(
+    'http://www.w3.org/2000/svg',
+    'path'
+  );
   pathElement.setAttribute('d', pathData);
-  pathElement.setAttribute('stroke', style.strokeColor || '#9c27b0');
-  pathElement.setAttribute('stroke-width', String(style.strokeWidth || 2));
+  pathElement.setAttribute('stroke', style.strokeColor ?? '#9c27b0');
+  pathElement.setAttribute('stroke-width', String(style.strokeWidth ?? 2));
   pathElement.setAttribute('fill', 'none');
   pathElement.setAttribute('stroke-linecap', 'round');
   pathElement.setAttribute('stroke-linejoin', 'round');
-  pathElement.setAttribute('class', `highlight-line ${style.animate ? 'animated' : ''} ${style.className || ''}`);
+  pathElement.setAttribute(
+    'class',
+    `highlight-line ${style.animate ? 'animated' : ''} ${style.className ?? ''}`
+  );
 
   return pathElement;
 }
@@ -252,10 +290,11 @@ export function markCellsForHighlight(
   container: HTMLElement,
   positions: GridPosition[],
   highlightClass: string,
-  cellSelector: (row: number, col: number) => string = (r, c) => `[data-row="${r}"][data-col="${c}"]`
+  cellSelector: (row: number, col: number) => string = (r, c) =>
+    `[data-row="${r}"][data-col="${c}"]`
 ): void {
   // Remove existing highlights
-  container.querySelectorAll(`.${highlightClass}`).forEach(el => {
+  container.querySelectorAll(`.${highlightClass}`).forEach((el) => {
     el.classList.remove(highlightClass);
   });
 
@@ -274,16 +313,21 @@ export function markCellsForHighlight(
  */
 export function clearHighlights(
   container: HTMLElement,
-  highlightClasses: string[] = ['highlight-winning', 'highlight-selected', 'highlight-threat', 'highlight-path']
+  highlightClasses: string[] = [
+    'highlight-winning',
+    'highlight-selected',
+    'highlight-threat',
+    'highlight-path',
+  ]
 ): void {
   for (const className of highlightClasses) {
-    container.querySelectorAll(`.${className}`).forEach(el => {
+    container.querySelectorAll(`.${className}`).forEach((el) => {
       el.classList.remove(className);
     });
   }
 
   // Also remove SVG highlight groups
-  container.querySelectorAll('.alignment-highlight').forEach(el => {
+  container.querySelectorAll('.alignment-highlight').forEach((el) => {
     el.remove();
   });
 }

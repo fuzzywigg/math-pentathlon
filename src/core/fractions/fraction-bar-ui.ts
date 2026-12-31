@@ -1,9 +1,9 @@
 // Fraction Bar UI - Visual representation of fractions
 
 import {
-  Fraction,
-  FractionBarConfig,
-  FractionBarPiece,
+  type Fraction,
+  type FractionBarConfig,
+  type FractionBarPiece,
   FRACTION_COLORS,
 } from './types';
 import { simplify, toDecimal, formatFraction } from './arithmetic';
@@ -25,7 +25,7 @@ const DEFAULT_CONFIG: Required<FractionBarConfig> = {
 
 /** Get color for a fraction based on denominator */
 export function getFractionColor(denominator: number): string {
-  return FRACTION_COLORS[denominator] || '#607d8b';
+  return FRACTION_COLORS[denominator] ?? '#607d8b';
 }
 
 /** Create SVG namespace helper */
@@ -47,14 +47,19 @@ export function renderHorizontalBar(
   fraction: Fraction,
   config: FractionBarConfig = {}
 ): SVGSVGElement {
-  const cfg = { ...DEFAULT_CONFIG, ...config, colors: { ...DEFAULT_CONFIG.colors, ...config.colors } };
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    ...config,
+    colors: { ...DEFAULT_CONFIG.colors, ...config.colors },
+  };
   const { width, height, colors, showLabel, labelPosition } = cfg;
 
   const simplified = simplify(fraction);
   const { numerator, denominator } = simplified;
   const fillRatio = Math.min(1, Math.max(0, numerator / denominator));
 
-  const totalHeight = showLabel && labelPosition === 'below' ? height + 25 : height;
+  const totalHeight =
+    showLabel && labelPosition === 'below' ? height + 25 : height;
 
   const svg = createSVGElement('svg', {
     width,
@@ -69,8 +74,8 @@ export function renderHorizontalBar(
     y: 1,
     width: width - 2,
     height: height - 2,
-    fill: colors.empty || '#e0e0e0',
-    stroke: colors.border || '#333',
+    fill: colors.empty ?? '#e0e0e0',
+    stroke: colors.border ?? '#333',
     'stroke-width': 2,
     rx: 4,
     ry: 4,
@@ -85,7 +90,7 @@ export function renderHorizontalBar(
       y: 1,
       width: fillWidth,
       height: height - 2,
-      fill: colors.filled || getFractionColor(denominator),
+      fill: colors.filled ?? getFractionColor(denominator),
       rx: 4,
       ry: 4,
     });
@@ -106,7 +111,7 @@ export function renderHorizontalBar(
         y1: 1,
         x2: 1 + i * segmentWidth,
         y2: height - 1,
-        stroke: colors.border || '#333',
+        stroke: colors.border ?? '#333',
         'stroke-width': 1,
         'stroke-opacity': 0.5,
       });
@@ -155,14 +160,19 @@ export function renderVerticalBar(
   fraction: Fraction,
   config: FractionBarConfig = {}
 ): SVGSVGElement {
-  const cfg = { ...DEFAULT_CONFIG, ...config, colors: { ...DEFAULT_CONFIG.colors, ...config.colors } };
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    ...config,
+    colors: { ...DEFAULT_CONFIG.colors, ...config.colors },
+  };
   const { width, height, colors, showLabel, labelPosition } = cfg;
 
   const simplified = simplify(fraction);
   const { numerator, denominator } = simplified;
   const fillRatio = Math.min(1, Math.max(0, numerator / denominator));
 
-  const totalWidth = showLabel && labelPosition === 'right' ? width + 40 : width;
+  const totalWidth =
+    showLabel && labelPosition === 'right' ? width + 40 : width;
 
   const svg = createSVGElement('svg', {
     width: totalWidth,
@@ -177,8 +187,8 @@ export function renderVerticalBar(
     y: 1,
     width: width - 2,
     height: height - 2,
-    fill: colors.empty || '#e0e0e0',
-    stroke: colors.border || '#333',
+    fill: colors.empty ?? '#e0e0e0',
+    stroke: colors.border ?? '#333',
     'stroke-width': 2,
     rx: 4,
     ry: 4,
@@ -193,7 +203,7 @@ export function renderVerticalBar(
       y: height - 1 - fillHeight,
       width: width - 2,
       height: fillHeight,
-      fill: colors.filled || getFractionColor(denominator),
+      fill: colors.filled ?? getFractionColor(denominator),
       rx: 4,
       ry: 4,
     });
@@ -209,7 +219,7 @@ export function renderVerticalBar(
         y1: 1 + i * segmentHeight,
         x2: width - 1,
         y2: 1 + i * segmentHeight,
-        stroke: colors.border || '#333',
+        stroke: colors.border ?? '#333',
         'stroke-width': 1,
         'stroke-opacity': 0.5,
       });
@@ -242,7 +252,11 @@ export function renderCircleBar(
   fraction: Fraction,
   config: FractionBarConfig = {}
 ): SVGSVGElement {
-  const cfg = { ...DEFAULT_CONFIG, ...config, colors: { ...DEFAULT_CONFIG.colors, ...config.colors } };
+  const cfg = {
+    ...DEFAULT_CONFIG,
+    ...config,
+    colors: { ...DEFAULT_CONFIG.colors, ...config.colors },
+  };
   const size = Math.min(cfg.width, cfg.height);
   const { colors, showLabel, labelPosition } = cfg;
 
@@ -268,8 +282,8 @@ export function renderCircleBar(
     cx,
     cy,
     r: radius,
-    fill: colors.empty || '#e0e0e0',
-    stroke: colors.border || '#333',
+    fill: colors.empty ?? '#e0e0e0',
+    stroke: colors.border ?? '#333',
     'stroke-width': 2,
   });
   svg.appendChild(bgCircle);
@@ -283,7 +297,7 @@ export function renderCircleBar(
 
     const path = createSVGElement('path', {
       d: `M ${cx} ${cy} L ${cx} ${cy - radius} A ${radius} ${radius} 0 ${largeArc} 1 ${endX} ${endY} Z`,
-      fill: colors.filled || getFractionColor(denominator),
+      fill: colors.filled ?? getFractionColor(denominator),
     });
     svg.appendChild(path);
   } else if (fillRatio >= 1) {
@@ -291,7 +305,7 @@ export function renderCircleBar(
       cx,
       cy,
       r: radius,
-      fill: colors.filled || getFractionColor(denominator),
+      fill: colors.filled ?? getFractionColor(denominator),
     });
     svg.appendChild(fillCircle);
   }
@@ -305,7 +319,7 @@ export function renderCircleBar(
         y1: cy,
         x2: cx + radius * Math.cos(angle),
         y2: cy + radius * Math.sin(angle),
-        stroke: colors.border || '#333',
+        stroke: colors.border ?? '#333',
         'stroke-width': 1,
         'stroke-opacity': 0.5,
       });
@@ -337,7 +351,7 @@ export function renderFractionBar(
   fraction: Fraction,
   config: FractionBarConfig = {}
 ): SVGSVGElement {
-  const style = config.style || 'horizontal';
+  const style = config.style ?? 'horizontal';
 
   switch (style) {
     case 'vertical':
@@ -374,8 +388,8 @@ export function createInteractiveFractionBar(
     segment.style.cssText = `
       width: ${segmentWidth}px;
       height: ${height - 2}px;
-      background: ${i < fraction.numerator ? (colors?.filled || getFractionColor(denominator)) : (colors?.empty || '#e0e0e0')};
-      border-right: 1px solid ${colors?.border || '#333'};
+      background: ${i < fraction.numerator ? (colors?.filled ?? getFractionColor(denominator)) : (colors?.empty ?? '#e0e0e0')};
+      border-right: 1px solid ${colors?.border ?? '#333'};
       display: inline-block;
       cursor: pointer;
       transition: background 0.2s ease;
@@ -389,12 +403,15 @@ export function createInteractiveFractionBar(
     segment.addEventListener('mouseenter', () => {
       // Highlight potential selection
       for (let j = 0; j <= i; j++) {
-        segments[j].style.opacity = '0.8';
+        const seg = segments[j];
+        if (seg) {
+          seg.style.opacity = '0.8';
+        }
       }
     });
 
     segment.addEventListener('mouseleave', () => {
-      segments.forEach(s => s.style.opacity = '1');
+      segments.forEach((s) => (s.style.opacity = '1'));
     });
 
     segments.push(segment);
@@ -403,7 +420,7 @@ export function createInteractiveFractionBar(
 
   wrapper.style.cssText = `
     display: inline-flex;
-    border: 2px solid ${colors?.border || '#333'};
+    border: 2px solid ${colors?.border ?? '#333'};
     border-radius: 4px;
     overflow: hidden;
   `;
@@ -421,7 +438,10 @@ export function createFractionBarPiece(
   const wrapper = document.createElement('div');
   wrapper.className = 'fraction-bar-piece';
   wrapper.setAttribute('data-piece-id', piece.id);
-  wrapper.setAttribute('data-fraction', `${piece.fraction.numerator}/${piece.fraction.denominator}`);
+  wrapper.setAttribute(
+    'data-fraction',
+    `${piece.fraction.numerator}/${piece.fraction.denominator}`
+  );
   wrapper.setAttribute('draggable', 'true');
 
   const svg = renderFractionBar(piece.fraction, {
@@ -524,8 +544,11 @@ export function renderFractionComparison(
   const aValue = toDecimal(a);
   const bValue = toDecimal(b);
   let symbol = '=';
-  if (aValue < bValue) symbol = '<';
-  else if (aValue > bValue) symbol = '>';
+  if (aValue < bValue) {
+    symbol = '<';
+  } else if (aValue > bValue) {
+    symbol = '>';
+  }
 
   const operator = document.createElement('span');
   operator.className = 'operator';

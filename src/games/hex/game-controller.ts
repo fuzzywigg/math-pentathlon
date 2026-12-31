@@ -1,8 +1,31 @@
 // Hex Game Controller - Manages game flow and UI updates
 
-import { HexGameState, createInitialState, DEFAULT_BOARD_SIZE } from './types';
+import {
+  type HexGameState,
+  createInitialState,
+  DEFAULT_BOARD_SIZE,
+} from './types';
 import { makeMove, isValidMove } from './rules';
 import { renderBoard, renderStatus } from './board-ui';
+import type { AIDifficulty } from './ai';
+import {
+  cancelHexAiRequests,
+  disposeHexAiWorker,
+  getBestMoveAsync,
+} from './ai-client';
+import { tutorialManager } from '../../core/tutorial';
+import { hexTutorial } from './tutorial';
+import { owlSystem } from '../../core/owl';
+import { clearElement } from '../../core/dom-security';
+import { applyGameModeChrome } from '../../ui/player-colors';
+
+function syncOpponentChrome(): void {
+  const root = document.getElementById('app');
+  if (!root) {
+    return;
+  }
+  applyGameModeChrome(root, gameMode);
+}
 
 // Game mode
 export type GameMode = 'human-vs-human' | 'human-vs-ai';
@@ -13,9 +36,25 @@ let gameMode: GameMode = 'human-vs-human';
 let boardContainer: HTMLElement | null = null;
 let statusContainer: HTMLElement | null = null;
 let isAIThinking = false;
+let aiDifficulty: AIDifficulty = 'medium';
+/** Invalidates in-flight worker replies after new game / destroy. */
+let aiGeneration = 0;
+/** Pending paint-delay timer before worker search — cleared on destroy. */
+let aiTimer: ReturnType<typeof setTimeout> | null = null;
 
-// AI config (simple for now, can be enhanced later)
+function clearAiTimer(): void {
+  if (aiTimer !== null) {
+    clearTimeout(aiTimer);
+    aiTimer = null;
+  }
+}
+
+// AI config
 const AI_THINKING_DELAY = 500;
+
+// Track game end for owl notifications
+let hasNotifiedGameEnd = false;
+let moveCount = 0;
 
 // Initialize the game
 export function initGame(
@@ -32,24 +71,41 @@ export function initGame(
 
 // Start a new human vs human game
 export function newGameVsHuman(): void {
+  aiGeneration += 1;
+  cancelHexAiRequests();
   gameMode = 'human-vs-human';
+  syncOpponentChrome();
   gameState = createInitialState(DEFAULT_BOARD_SIZE);
   isAIThinking = false;
+  hasNotifiedGameEnd = false;
+  moveCount = 0;
   render();
+  owlSystem.onGameStart('hex');
 }
 
 // Start a new game vs AI
-export function newGameVsAI(): void {
+export function newGameVsAI(difficulty: AIDifficulty = 'medium'): void {
+  aiGeneration += 1;
+  cancelHexAiRequests();
   gameMode = 'human-vs-ai';
+  aiDifficulty = difficulty;
+  syncOpponentChrome();
   gameState = createInitialState(DEFAULT_BOARD_SIZE);
   isAIThinking = false;
+  hasNotifiedGameEnd = false;
+  moveCount = 0;
   render();
+  owlSystem.onGameStart('hex');
 }
 
 // Handle cell click
 function handleCellClick(row: number, col: number): void {
-  if (isAIThinking) return;
-  if (gameState.winner) return;
+  if (isAIThinking) {
+    return;
+  }
+  if (gameState.winner) {
+    return;
+  }
 
   // In AI mode, only allow clicks during human's turn
   if (gameMode === 'human-vs-ai' && gameState.currentPlayer !== 'player1') {
@@ -57,67 +113,76 @@ function handleCellClick(row: number, col: number): void {
   }
 
   const pos = { row, col };
-  if (!isValidMove(gameState, pos)) return;
+  if (!isValidMove(gameState, pos)) {
+    return;
+  }
 
   // Make the move
   gameState = makeMove(gameState, pos);
+  moveCount++;
   render();
 
+  // Check for game end
+  if (gameState.winner && !hasNotifiedGameEnd) {
+    hasNotifiedGameEnd = true;
+    owlSystem.onGameEnd('hex', {
+      winner: gameState.winner,
+      moveCount,
+    });
+  }
+
   // If AI mode and game not over, trigger AI move
-  if (gameMode === 'human-vs-ai' && !gameState.winner && gameState.currentPlayer === 'player2') {
+  if (
+    gameMode === 'human-vs-ai' &&
+    !gameState.winner &&
+    gameState.currentPlayer === 'player2'
+  ) {
     triggerAIMove();
   }
 }
 
-// Trigger AI move
+// Trigger AI move using sophisticated AI module (off main thread via Worker)
 function triggerAIMove(): void {
+  const gen = ++aiGeneration;
   isAIThinking = true;
   render();
 
-  setTimeout(() => {
-    const aiMove = getAIMove(gameState);
-    if (aiMove) {
-      gameState = makeMove(gameState, aiMove);
-    }
-    isAIThinking = false;
-    render();
+  clearAiTimer();
+  aiTimer = setTimeout(() => {
+    aiTimer = null;
+    void (async () => {
+      let aiMove = null;
+      try {
+        aiMove = await getBestMoveAsync(gameState, 'player2', aiDifficulty);
+      } catch {
+        aiMove = null;
+      }
+      if (gen !== aiGeneration) {
+        return;
+      }
+
+      if (aiMove) {
+        gameState = makeMove(gameState, aiMove);
+        moveCount++;
+      }
+      isAIThinking = false;
+      render();
+
+      // Check for game end after AI move
+      if (gameState.winner && !hasNotifiedGameEnd) {
+        hasNotifiedGameEnd = true;
+        owlSystem.onGameEnd('hex', {
+          winner: gameState.winner,
+          moveCount,
+        });
+      }
+    })();
   }, AI_THINKING_DELAY);
 }
 
-// Simple AI - picks a random valid move with some basic strategy
-function getAIMove(state: HexGameState): { row: number; col: number } | null {
-  const validMoves: { row: number; col: number }[] = [];
-
-  for (let row = 0; row < state.boardSize; row++) {
-    for (let col = 0; col < state.boardSize; col++) {
-      if (state.board[row][col] === null) {
-        validMoves.push({ row, col });
-      }
-    }
-  }
-
-  if (validMoves.length === 0) return null;
-
-  // Simple strategy: prefer center and moves that extend existing chains
-  // For now, just add some preference for center
-  const center = Math.floor(state.boardSize / 2);
-
-  // Score moves based on distance to center (lower is better)
-  const scoredMoves = validMoves.map((move) => {
-    const distToCenter = Math.abs(move.row - center) + Math.abs(move.col - center);
-    // Add randomness
-    const score = distToCenter + Math.random() * 3;
-    return { move, score };
-  });
-
-  // Sort by score and pick from top moves
-  scoredMoves.sort((a, b) => a.score - b.score);
-
-  // Pick from top 5 moves randomly
-  const topMoves = scoredMoves.slice(0, Math.min(5, scoredMoves.length));
-  const selected = topMoves[Math.floor(Math.random() * topMoves.length)];
-
-  return selected.move;
+// Set AI difficulty
+export function setAIDifficulty(difficulty: AIDifficulty): void {
+  aiDifficulty = difficulty;
 }
 
 // Render the game
@@ -142,4 +207,42 @@ export function resetGame(): void {
   } else {
     newGameVsHuman();
   }
+}
+
+// Start the tutorial (Next-only; How-to modal remains available)
+export function startTutorial(): void {
+  newGameVsHuman();
+
+  const unsubscribe = tutorialManager.on((event) => {
+    if (event.type === 'completed' || event.type === 'exited') {
+      unsubscribe();
+      if (event.type === 'completed') {
+        newGameVsHuman();
+      }
+    }
+  });
+
+  tutorialManager.start(hexTutorial);
+}
+
+// Check if tutorial is active
+export function isTutorialActive(): boolean {
+  return tutorialManager.getIsActive();
+}
+
+/** Tip-held destroy hook — cancel AI timer/worker and drop mount DOM/listeners. */
+export function destroyGame(): void {
+  aiGeneration += 1;
+  clearAiTimer();
+  cancelHexAiRequests();
+  disposeHexAiWorker();
+  isAIThinking = false;
+  if (boardContainer) {
+    clearElement(boardContainer);
+  }
+  if (statusContainer) {
+    clearElement(statusContainer);
+  }
+  boardContainer = null;
+  statusContainer = null;
 }

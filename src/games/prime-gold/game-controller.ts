@@ -1,15 +1,15 @@
 // Prime Gold Game Controller
 // Manages game flow, AI, and UI updates
 
-import { PrimeGoldState, Player, CONFIG } from './types';
+import type { PrimeGoldState, Player } from './types';
 import {
   createInitialState,
   rollDice,
   placeChip,
   passTurn,
-  getValidPlacements,
   hasValidMoves,
 } from './rules';
+import { type AIDifficulty, getAIPlacement } from './ai';
 import {
   renderBoard,
   renderDice,
@@ -19,6 +19,26 @@ import {
   injectPrimeGoldStyles,
   getPlayerName,
 } from './board-ui';
+import { tutorialManager } from '../../core/tutorial';
+import { primeGoldTutorial } from './tutorial';
+import { seatIcon, syncAppOpponentChrome } from '../../ui/player-colors';
+import { clearNullableTimeout } from '../../ui/timeout-handle';
+import {
+  captureFocusedCell,
+  restoreGridFocus,
+  markStatusLive,
+} from '../../ui/board-a11y';
+import { isBoard3dEnabled } from '../../core/feature-flags';
+import {
+  markBoard3dWebGlFallback,
+  clearBoard3dWebGlFallback,
+} from '../../ui/three/tablet-gl';
+import { loadPrimeGoldBoard3DModule } from './board-3d-loader';
+import type { PrimeGoldBoard3D } from '../../ui/three/prime-gold-board-3d';
+
+function syncOpponentChrome(isAI: boolean): void {
+  syncAppOpponentChrome(isAI);
+}
 
 // =============================================================================
 // Game Controller
@@ -29,34 +49,172 @@ export interface PrimeGoldController {
   container: HTMLElement;
   isAI: boolean;
   aiPlayer: Player | null;
+  aiDifficulty: AIDifficulty;
   update: () => void;
-  newGame: (vsAI: boolean) => void;
+  newGame: (vsAI: boolean, difficulty?: AIDifficulty) => void;
+}
+
+/** Last initialized board container — used by startTutorial. */
+let activeContainer: HTMLElement | null = null;
+let activeController: PrimeGoldController | null = null;
+
+// Optional Three.js board (only when feature flag is on)
+let board3d: PrimeGoldBoard3D | null = null;
+let board3dEnabled = false;
+let board3dLoading: Promise<void> | null = null;
+/** Persistent host for the 3D canvas across UI rebuilds. */
+let boardHostEl: HTMLElement | null = null;
+/** Single pending AI timer — avoids stacked setTimeouts from every UI rebuild. */
+let aiTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearAiTimer(): void {
+  aiTimer = clearNullableTimeout(aiTimer);
+}
+
+function scheduleAI(controller: PrimeGoldController, delayMs: number): void {
+  clearAiTimer();
+  aiTimer = setTimeout(() => {
+    aiTimer = null;
+    makeAIMove(controller);
+  }, delayMs);
+}
+
+function unmountBoard3d(): void {
+  if (boardHostEl) {
+    boardHostEl.removeEventListener('mp3d-context-lost', onBoard3dContextLost);
+  }
+  if (board3d) {
+    board3d.unmount();
+    board3d = null;
+  }
+  board3dLoading = null;
+  board3dEnabled = false;
+  boardHostEl = null;
+  clearAiTimer();
+}
+
+function onBoard3dContextLost(): void {
+  if (boardHostEl) {
+    boardHostEl.removeEventListener('mp3d-context-lost', onBoard3dContextLost);
+  }
+  // Board already tore itself down via webglcontextlost → unmount.
+  board3d = null;
+  markBoard3dWebGlFallback(boardHostEl, 'context-lost');
+  board3dEnabled = false;
+  board3dLoading = null;
+  if (activeController) {
+    activeController.update();
+  }
+}
+
+async function ensureBoard3d(): Promise<void> {
+  if (!activeController || board3d || !board3dEnabled) {
+    return;
+  }
+  const host =
+    boardHostEl ??
+    (activeController.container.querySelector(
+      '.pg-board-host'
+    ) as HTMLElement | null);
+  if (!host) {
+    return;
+  }
+  boardHostEl = host;
+  try {
+    const mod = await loadPrimeGoldBoard3DModule();
+    if (!activeController || !board3dEnabled) {
+      return;
+    }
+    const liveHost =
+      boardHostEl ??
+      (activeController.container.querySelector(
+        '.pg-board-host'
+      ) as HTMLElement | null);
+    if (!liveHost) {
+      return;
+    }
+    boardHostEl = liveHost;
+    board3d = await mod.createPrimeGoldBoard3D(liveHost, (value, expr) => {
+      if (activeController) {
+        handlePlacement(activeController, value, expr);
+      }
+    });
+    clearBoard3dWebGlFallback(liveHost);
+    liveHost.addEventListener('mp3d-context-lost', onBoard3dContextLost);
+  } catch {
+    // WebGL unavailable or renderer failed — stay on 2D board.
+    markBoard3dWebGlFallback(boardHostEl, 'webgl-unavailable');
+    board3d = null;
+    board3dEnabled = false;
+  }
 }
 
 /**
  * Initialize the game
  */
-export function initGame(container: HTMLElement, vsAI: boolean = false): PrimeGoldController {
+export function initGame(
+  container: HTMLElement,
+  vsAI: boolean = false,
+  difficulty: AIDifficulty = 'medium'
+): PrimeGoldController {
+  unmountBoard3d();
   injectPrimeGoldStyles();
+  activeContainer = container;
 
   const controller: PrimeGoldController = {
     state: createInitialState(),
     container,
     isAI: vsAI,
     aiPlayer: vsAI ? 'player2' : null,
+    aiDifficulty: difficulty,
     update: () => {},
     newGame: () => {},
   };
 
-  controller.update = () => updateUI(controller);
-  controller.newGame = (vsAI: boolean) => {
+  activeController = controller;
+  board3dEnabled = isBoard3dEnabled();
+
+  controller.update = () => {
+    updateUI(controller);
+  };
+  controller.newGame = (nextVsAI: boolean, diff?: AIDifficulty) => {
+    clearAiTimer();
     controller.state = createInitialState();
-    controller.isAI = vsAI;
-    controller.aiPlayer = vsAI ? 'player2' : null;
+    controller.isAI = nextVsAI;
+    controller.aiPlayer = nextVsAI ? 'player2' : null;
+    controller.aiDifficulty = diff || controller.aiDifficulty;
+    syncOpponentChrome(nextVsAI);
     controller.update();
   };
 
+  syncOpponentChrome(vsAI);
+  // Build chrome + board host first so ensureBoard3d has a mount point.
   controller.update();
+
+  if (board3dEnabled) {
+    board3dLoading = ensureBoard3d().then(() => {
+      if (activeController) {
+        activeController.update();
+      }
+    });
+  }
+
+  if (import.meta.env.DEV) {
+    (
+      window as Window & {
+        __mpPrimeGoldTest?: {
+          getState: () => PrimeGoldState;
+          setState: (state: PrimeGoldState) => void;
+        };
+      }
+    ).__mpPrimeGoldTest = {
+      getState: () => controller.state,
+      setState: (state: PrimeGoldState) => {
+        controller.state = state;
+        controller.update();
+      },
+    };
+  }
 
   return controller;
 }
@@ -66,7 +224,18 @@ export function initGame(container: HTMLElement, vsAI: boolean = false): PrimeGo
  */
 function updateUI(controller: PrimeGoldController): void {
   const { container, state } = controller;
-  container.innerHTML = '';
+  const previousFocus = captureFocusedCell(container);
+
+  // Detach persistent 3D host so a chrome rebuild does not dispose WebGL.
+  const existingHost = container.querySelector(
+    '.pg-board-host'
+  ) as HTMLElement | null;
+  if (existingHost) {
+    existingHost.remove();
+    boardHostEl = existingHost;
+  }
+
+  container.replaceChildren();
 
   // Main game area
   const gameArea = document.createElement('div');
@@ -75,15 +244,22 @@ function updateUI(controller: PrimeGoldController): void {
   // Status bar
   const status = document.createElement('div');
   status.className = `pg-status ${state.currentPlayer}`;
+  markStatusLive(status);
+
+  const aiThinking = isComputerTurnPending(controller);
+  const inputOpts = { allowInput: !aiThinking };
 
   if (state.winner) {
-    status.textContent = `${getPlayerName(state.winner)} wins with ${state.primeVeins[state.winner]} prime veins!`;
+    status.textContent = `${seatIcon(state.winner)} ${getPlayerName(state.winner)} wins with ${state.primeVeins[state.winner]} prime veins!`;
   } else if (state.winner === null && state.phase === 'gameOver') {
     status.textContent = "It's a tie!";
+  } else if (aiThinking) {
+    status.classList.add('status-ai-thinking');
+    status.textContent = `${seatIcon(state.currentPlayer)} Computer is thinking…`;
   } else if (state.phase === 'rolling') {
-    status.textContent = `${getPlayerName(state.currentPlayer)}'s turn - Roll the dice`;
+    status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)}'s turn - Roll the dice`;
   } else if (state.phase === 'placing') {
-    status.textContent = `${getPlayerName(state.currentPlayer)} - Select a number to place`;
+    status.textContent = `${seatIcon(state.currentPlayer)} ${getPlayerName(state.currentPlayer)} - Select a number to place`;
   }
 
   gameArea.appendChild(status);
@@ -107,20 +283,56 @@ function updateUI(controller: PrimeGoldController): void {
   const mainLayout = document.createElement('div');
   mainLayout.className = 'pg-main-layout';
 
-  // Dice area
+  // Dice area — hide Roll while the computer seat thinks
   mainLayout.appendChild(
-    renderDice(state, () => handleRoll(controller))
+    renderDice(
+      state,
+      () => {
+        handleRoll(controller);
+      },
+      inputOpts
+    )
   );
 
-  // Board
-  mainLayout.appendChild(
-    renderBoard(state, (value, expr) => handlePlacement(controller, value, expr))
-  );
+  const allowBoardClicks = !aiThinking && state.phase === 'placing';
 
-  // Expressions list (when placing)
+  if (board3dEnabled) {
+    const host = boardHostEl ?? document.createElement('div');
+    host.className = 'pg-board-host';
+    boardHostEl = host;
+    mainLayout.appendChild(host);
+    if (board3d) {
+      board3d.update(
+        state,
+        allowBoardClicks
+          ? (value, expr) => {
+              handlePlacement(controller, value, expr);
+            }
+          : undefined
+      );
+    }
+  } else {
+    mainLayout.appendChild(
+      renderBoard(
+        state,
+        (value, expr) => {
+          handlePlacement(controller, value, expr);
+        },
+        inputOpts
+      )
+    );
+  }
+
+  // Expressions list (when placing) — thinking chrome only on AI seat
   if (state.phase === 'placing') {
     mainLayout.appendChild(
-      renderExpressions(state, (value, expr) => handlePlacement(controller, value, expr))
+      renderExpressions(
+        state,
+        (value, expr) => {
+          handlePlacement(controller, value, expr);
+        },
+        inputOpts
+      )
     );
   }
 
@@ -135,42 +347,44 @@ function updateUI(controller: PrimeGoldController): void {
   const controls = document.createElement('div');
   controls.className = 'pg-controls';
 
-  if (state.phase === 'placing' && !hasValidMoves(state)) {
+  if (!aiThinking && state.phase === 'placing' && !hasValidMoves(state)) {
     const passBtn = document.createElement('button');
     passBtn.className = 'pg-btn pg-btn-secondary';
     passBtn.textContent = 'Pass Turn';
     passBtn.addEventListener('click', () => {
-      controller.state = passTurn(state);
-      controller.update();
+      handlePass(controller);
     });
     controls.appendChild(passBtn);
   }
 
-  const newGameBtn = document.createElement('button');
-  newGameBtn.className = 'pg-btn pg-btn-primary';
-  newGameBtn.textContent = 'New Game';
-  newGameBtn.addEventListener('click', () => {
-    controller.newGame(controller.isAI);
-  });
-  controls.appendChild(newGameBtn);
-
-  gameArea.appendChild(controls);
-  container.appendChild(gameArea);
-
-  // AI turn
-  if (
-    controller.isAI &&
-    controller.aiPlayer === state.currentPlayer &&
-    state.phase !== 'gameOver'
-  ) {
-    setTimeout(() => makeAIMove(controller), 800);
+  // New Game lives only in shared header chrome (#new-game-btn + modal)
+  if (controls.childElementCount > 0) {
+    gameArea.appendChild(controls);
   }
+  container.appendChild(gameArea);
+  restoreGridFocus(container, previousFocus);
+
+  // AI turn — schedule once; re-entry must not reset the think timer forever.
+  if (aiThinking && aiTimer === null) {
+    scheduleAI(controller, 800);
+  }
+}
+
+function isComputerTurnPending(controller: PrimeGoldController): boolean {
+  return (
+    controller.isAI &&
+    controller.aiPlayer === controller.state.currentPlayer &&
+    controller.state.phase !== 'gameOver'
+  );
 }
 
 /**
  * Handle dice roll
  */
 function handleRoll(controller: PrimeGoldController): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   controller.state = rollDice(controller.state);
   controller.update();
 }
@@ -178,8 +392,29 @@ function handleRoll(controller: PrimeGoldController): void {
 /**
  * Handle chip placement
  */
-function handlePlacement(controller: PrimeGoldController, value: number, expr: string): void {
+function handlePlacement(
+  controller: PrimeGoldController,
+  value: number,
+  expr: string
+): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
   controller.state = placeChip(controller.state, value, expr);
+  controller.update();
+}
+
+/**
+ * Handle pass when no placements remain (human seat only).
+ */
+function handlePass(controller: PrimeGoldController): void {
+  if (isComputerTurnPending(controller)) {
+    return;
+  }
+  if (controller.state.phase !== 'placing') {
+    return;
+  }
+  controller.state = passTurn(controller.state);
   controller.update();
 }
 
@@ -188,92 +423,47 @@ function handlePlacement(controller: PrimeGoldController, value: number, expr: s
 // =============================================================================
 
 /**
- * Make an AI move
+ * Make an AI move using the AI module
  */
 function makeAIMove(controller: PrimeGoldController): void {
-  const { state } = controller;
+  const { state, aiPlayer, aiDifficulty } = controller;
 
-  if (state.phase === 'gameOver') return;
+  if (state.phase === 'gameOver' || !aiPlayer) {
+    return;
+  }
+  // Guard against stale timers after destroy / new game
+  if (activeController !== controller) {
+    return;
+  }
+  // Hard seat guard — stale timers must not roll/place for Blue
+  if (!isComputerTurnPending(controller)) {
+    return;
+  }
 
   // Roll dice if needed
   if (state.phase === 'rolling') {
     controller.state = rollDice(state);
+    // Place on the next tick without going through updateUI's 800ms reschedule.
+    clearAiTimer();
     controller.update();
-    setTimeout(() => makeAIMove(controller), 600);
+    // updateUI schedules 800ms; replace with a shorter post-roll delay.
+    scheduleAI(controller, 600);
     return;
   }
 
-  // Find best placement
+  // Find best placement using AI module
   if (state.phase === 'placing') {
-    const placements = getValidPlacements(state);
+    const placement = getAIPlacement(state, aiPlayer, aiDifficulty);
 
-    if (placements.length === 0) {
+    if (!placement) {
       controller.state = passTurn(state);
       controller.update();
       return;
     }
 
-    // Score each placement
-    const scored = placements.map((p) => ({
-      ...p,
-      score: scoreAIPlacement(state, p.value),
-    }));
-
-    // Sort by score
-    scored.sort((a, b) => b.score - a.score);
-
-    // Pick from top choices
-    const topMoves = scored.slice(0, Math.min(3, scored.length));
-    const choice = topMoves[Math.floor(Math.random() * topMoves.length)];
-
-    controller.state = placeChip(state, choice.value, choice.expr);
+    controller.state = placeChip(state, placement.value, placement.expression);
     controller.update();
   }
-}
-
-/**
- * Score a placement for AI
- */
-function scoreAIPlacement(state: PrimeGoldState, value: number): number {
-  let score = 0;
-
-  // Find the cell
-  for (const cell of state.cells.values()) {
-    if (cell.value === value) {
-      // Prefer primes (gold!)
-      if (cell.isPrime) score += 10;
-
-      // Prefer cells that could form veins
-      // Check if adjacent to other owned primes
-      const row = cell.row;
-      const col = cell.col;
-
-      // Check diagonal neighbors for our own primes
-      const diagonals = [
-        [row - 1, col - 1], [row - 1, col + 1],
-        [row + 1, col - 1], [row + 1, col + 1],
-      ];
-
-      for (const [dr, dc] of diagonals) {
-        const neighbor = state.cells.get(`${dr},${dc}`);
-        if (neighbor && neighbor.owner === state.currentPlayer && neighbor.isPrime) {
-          score += 5;
-        }
-      }
-
-      // Prefer center area
-      const center = Math.floor(CONFIG.BOARD_SIZE / 2);
-      const dist = Math.abs(row - center) + Math.abs(col - center);
-      score += (CONFIG.BOARD_SIZE - dist);
-
-      break;
-    }
-  }
-
-  // Add randomness
-  score += Math.random() * 3;
-
-  return score;
 }
 
 // =============================================================================
@@ -290,6 +480,60 @@ export function newGameVsHuman(container: HTMLElement): PrimeGoldController {
 /**
  * Create a new game vs AI
  */
-export function newGameVsAI(container: HTMLElement): PrimeGoldController {
-  return initGame(container, true);
+export function newGameVsAI(
+  container: HTMLElement,
+  difficulty: AIDifficulty = 'medium'
+): PrimeGoldController {
+  return initGame(container, true, difficulty);
+}
+
+// Start the tutorial (Next-only; How-to modal remains available)
+export function startTutorial(): void {
+  if (!activeContainer) {
+    return;
+  }
+  newGameVsHuman(activeContainer);
+
+  const unsubscribe = tutorialManager.on((event) => {
+    if (event.type === 'completed' || event.type === 'exited') {
+      unsubscribe();
+      if (event.type === 'completed' && activeContainer) {
+        newGameVsHuman(activeContainer);
+      }
+    }
+  });
+
+  tutorialManager.start(primeGoldTutorial);
+}
+
+// Check if tutorial is active
+export function isTutorialActive(): boolean {
+  return tutorialManager.getIsActive();
+}
+
+/** Dispose 3D resources and clear controller mounts (route change). */
+export function destroyGame(): void {
+  clearAiTimer();
+  unmountBoard3d();
+  activeController = null;
+  activeContainer = null;
+  if (import.meta.env.DEV) {
+    delete (window as Window & { __mpPrimeGoldTest?: unknown })
+      .__mpPrimeGoldTest;
+  }
+}
+
+/** Whether the live controller is using the 3D board path. */
+export function isUsingBoard3d(): boolean {
+  return board3dEnabled && board3d !== null;
+}
+
+/** Await pending 3D mount (tests / callers that need the canvas ready). */
+export function whenBoard3dReady(): Promise<void> {
+  return board3dLoading ?? Promise.resolve();
+}
+
+/** Current controller state (tests). */
+export function getGameState(): PrimeGoldState | null {
+  return activeController?.state ?? null;
 }

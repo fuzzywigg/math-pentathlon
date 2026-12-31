@@ -1,13 +1,13 @@
 // Grid-based N-in-a-row Alignment Detection
 
 import {
-  GridPosition,
-  CellValue,
-  CellGetter,
-  Direction,
-  AlignmentConfig,
-  AlignmentResult,
-  AlignmentCheckResult,
+  type GridPosition,
+  type CellValue,
+  type CellGetter,
+  type Direction,
+  type AlignmentConfig,
+  type AlignmentResult,
+  type AlignmentCheckResult,
   ALL_DIRECTIONS,
 } from './types';
 
@@ -91,8 +91,8 @@ export function findAlignmentInDirection(
   if (positions.length >= targetLength) {
     return {
       value: startValue,
-      start: positions[0],
-      end: positions[positions.length - 1],
+      start: positions[0]!,
+      end: positions[positions.length - 1]!,
       positions,
       direction,
       length: positions.length,
@@ -123,11 +123,17 @@ export function findAlignmentsForValue(
       }
 
       for (const direction of directions) {
-        const alignment = findAlignmentInDirection(row, col, direction, getCell, config);
+        const alignment = findAlignmentInDirection(
+          row,
+          col,
+          direction,
+          getCell,
+          config
+        );
 
         if (alignment) {
           // Create a unique key for this alignment
-          const key = `${direction.name}-${alignment.positions.map(p => `${p.row},${p.col}`).join('-')}`;
+          const key = `${direction.name}-${alignment.positions.map((p) => `${p.row},${p.col}`).join('-')}`;
 
           if (!found.has(key)) {
             found.add(key);
@@ -155,10 +161,16 @@ export function findAllAlignments(
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       for (const direction of directions) {
-        const alignment = findAlignmentInDirection(row, col, direction, getCell, config);
+        const alignment = findAlignmentInDirection(
+          row,
+          col,
+          direction,
+          getCell,
+          config
+        );
 
         if (alignment) {
-          const key = `${direction.name}-${alignment.positions.map(p => `${p.row},${p.col}`).join('-')}`;
+          const key = `${direction.name}-${alignment.positions.map((p) => `${p.row},${p.col}`).join('-')}`;
 
           if (!found.has(key)) {
             found.add(key);
@@ -192,7 +204,7 @@ export function checkForWinner(
   // Return the first alignment found (typically the winner)
   return {
     hasWinner: true,
-    winner: alignments[0].value,
+    winner: alignments[0]!.value,
     alignments,
   };
 }
@@ -220,7 +232,13 @@ export function checkMoveForWin(
 
   for (const direction of directions) {
     // Check both directions from the move position
-    const alignment = findAlignmentFromCenter(row, col, direction, getWithMove, config);
+    const alignment = findAlignmentFromCenter(
+      row,
+      col,
+      direction,
+      getWithMove,
+      config
+    );
 
     if (alignment && alignment.length >= config.targetLength) {
       alignments.push(alignment);
@@ -302,14 +320,16 @@ export function findAlignmentFromCenter(
   if (positions.length >= targetLength) {
     // Sort positions for consistent ordering
     positions.sort((a, b) => {
-      if (a.row !== b.row) return a.row - b.row;
+      if (a.row !== b.row) {
+        return a.row - b.row;
+      }
       return a.col - b.col;
     });
 
     return {
       value: centerValue,
-      start: positions[0],
-      end: positions[positions.length - 1],
+      start: positions[0]!,
+      end: positions[positions.length - 1]!,
       positions,
       direction,
       length: positions.length,
@@ -409,10 +429,13 @@ export function countAlignmentPotential(
 /**
  * Helper: Create a cell getter from a 2D array
  */
-export function createArrayGetter<T extends CellValue>(board: T[][]): CellGetter<T> {
+export function createArrayGetter<T extends CellValue>(
+  board: T[][]
+): CellGetter<T> {
   return (row, col) => {
-    if (row >= 0 && row < board.length && col >= 0 && col < board[row].length) {
-      return board[row][col];
+    const boardRow = board[row];
+    if (row >= 0 && boardRow && col >= 0 && col < boardRow.length) {
+      return boardRow[col] as T;
     }
     return null as T;
   };

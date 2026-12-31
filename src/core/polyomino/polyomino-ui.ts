@@ -1,9 +1,19 @@
 // Polyomino UI - Visual Rendering and Interaction
 // Renders polyomino shapes, boards, and handles drag-and-drop
 
-import { Cell, PolyominoShape, Rotation, PolyominoRenderConfig } from './types';
-import { Board, validatePlacement } from './placement';
-import { getTransformedCells, getBoundingBox, getCellsAtPosition } from './transform';
+import type {
+  Cell,
+  PolyominoShape,
+  Rotation,
+  PolyominoRenderConfig,
+} from './types';
+import { type Board, validatePlacement } from './placement';
+import {
+  getTransformedCells,
+  getBoundingBox,
+  getCellsAtPosition,
+} from './transform';
+import { clientToSvgUser, svgUserToGridCell } from '../../ui/coord-map';
 
 /** Default render configuration */
 const DEFAULT_CONFIG: Required<PolyominoRenderConfig> = {
@@ -97,12 +107,15 @@ export function renderBoard(
       const x = c * cfg.cellSize + cfg.padding;
       const y = r * cfg.cellSize + cfg.padding;
 
-      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      const rect = document.createElementNS(
+        'http://www.w3.org/2000/svg',
+        'rect'
+      );
       rect.setAttribute('x', String(x));
       rect.setAttribute('y', String(y));
       rect.setAttribute('width', String(cfg.cellSize));
       rect.setAttribute('height', String(cfg.cellSize));
-      rect.setAttribute('fill', board.cells[r][c] ? '#e0e0e0' : '#fff');
+      rect.setAttribute('fill', board.cells[r]?.[c] ? '#e0e0e0' : '#fff');
       rect.setAttribute('stroke', '#ccc');
       rect.setAttribute('stroke-width', '1');
       rect.dataset.row = String(r);
@@ -114,17 +127,32 @@ export function renderBoard(
 
   // Render placed polyominoes
   for (const placement of board.placements) {
-    const shape = shapes.find(s => s.id === placement.shapeId);
-    if (!shape) continue;
+    const shape = shapes.find((s) => s.id === placement.shapeId);
+    if (!shape) {
+      continue;
+    }
 
-    const cells = getCellsAtPosition(shape, placement.position, placement.rotation, placement.flipped);
+    const cells = getCellsAtPosition(
+      shape,
+      placement.position,
+      placement.rotation,
+      placement.flipped
+    );
 
     for (const cell of cells) {
-      if (cell.row >= 0 && cell.row < board.rows && cell.col >= 0 && cell.col < board.cols) {
+      if (
+        cell.row >= 0 &&
+        cell.row < board.rows &&
+        cell.col >= 0 &&
+        cell.col < board.cols
+      ) {
         const x = cell.col * cfg.cellSize + cfg.padding;
         const y = cell.row * cfg.cellSize + cfg.padding;
 
-        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        const rect = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'rect'
+        );
         rect.setAttribute('x', String(x + 1));
         rect.setAttribute('y', String(y + 1));
         rect.setAttribute('width', String(cfg.cellSize - 2));
@@ -155,7 +183,13 @@ export function renderPlacementPreview(
 ): SVGGElement {
   const cfg = { ...DEFAULT_CONFIG, ...config };
   const cells = getCellsAtPosition(shape, position, rotation, flipped);
-  const validation = validatePlacement(board, shape, position, rotation, flipped);
+  const validation = validatePlacement(
+    board,
+    shape,
+    position,
+    rotation,
+    flipped
+  );
 
   const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   group.classList.add('placement-preview');
@@ -278,22 +312,26 @@ export function createRotationControls(
 
   const ccwBtn = document.createElement('button');
   ccwBtn.style.cssText = btnStyle;
-  ccwBtn.innerHTML = '↺';
+  ccwBtn.textContent = '↺';
   ccwBtn.title = 'Rotate counter-clockwise';
-  ccwBtn.addEventListener('click', () => onRotate('ccw'));
+  ccwBtn.addEventListener('click', () => {
+    onRotate('ccw');
+  });
   container.appendChild(ccwBtn);
 
   const cwBtn = document.createElement('button');
   cwBtn.style.cssText = btnStyle;
-  cwBtn.innerHTML = '↻';
+  cwBtn.textContent = '↻';
   cwBtn.title = 'Rotate clockwise';
-  cwBtn.addEventListener('click', () => onRotate('cw'));
+  cwBtn.addEventListener('click', () => {
+    onRotate('cw');
+  });
   container.appendChild(cwBtn);
 
   if (canFlip) {
     const flipBtn = document.createElement('button');
     flipBtn.style.cssText = btnStyle;
-    flipBtn.innerHTML = '⇄';
+    flipBtn.textContent = '⇄';
     flipBtn.title = 'Flip horizontally';
     flipBtn.addEventListener('click', onFlip);
     container.appendChild(flipBtn);
@@ -334,15 +372,15 @@ export function createInteractiveBoard(
   });
 
   svg.addEventListener('mousemove', (e) => {
-    const rect = svg.getBoundingClientRect();
-    const x = e.clientX - rect.left - cfg.padding;
-    const y = e.clientY - rect.top - cfg.padding;
-
-    const col = Math.floor(x / cfg.cellSize);
-    const row = Math.floor(y / cfg.cellSize);
-
-    if (row >= 0 && row < board.rows && col >= 0 && col < board.cols) {
-      onCellHover({ row, col });
+    const cell = getCellFromMouseEvent(e, svg, cfg);
+    if (
+      cell &&
+      cell.row >= 0 &&
+      cell.row < board.rows &&
+      cell.col >= 0 &&
+      cell.col < board.cols
+    ) {
+      onCellHover(cell);
     } else {
       onCellHover(null);
     }
@@ -383,11 +421,14 @@ export function createDraggableShape(
   // Drag events
   container.addEventListener('dragstart', (e) => {
     container.style.opacity = '0.5';
-    e.dataTransfer?.setData('application/json', JSON.stringify({
-      shapeId: shape.id,
-      rotation,
-      flipped,
-    }));
+    e.dataTransfer?.setData(
+      'application/json',
+      JSON.stringify({
+        shapeId: shape.id,
+        rotation,
+        flipped,
+      })
+    );
   });
 
   container.addEventListener('dragend', () => {
@@ -409,7 +450,9 @@ export function createDraggableShape(
  * Inject required styles for polyomino components
  */
 export function injectPolyominoStyles(): void {
-  if (document.getElementById('polyomino-styles')) return;
+  if (document.getElementById('polyomino-styles')) {
+    return;
+  }
 
   const style = document.createElement('style');
   style.id = 'polyomino-styles';
@@ -469,6 +512,24 @@ export function injectPolyominoStyles(): void {
     .placement-preview.invalid rect {
       animation: pulse-invalid 0.5s ease-in-out infinite;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+      .placement-preview.valid rect,
+      .placement-preview.invalid rect {
+        animation: none !important;
+      }
+      .rotation-controls button:active {
+        transform: none;
+      }
+    }
+
+    html[data-reduced-motion='true'] .placement-preview.valid rect,
+    html[data-reduced-motion='true'] .placement-preview.invalid rect {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .rotation-controls button:active {
+      transform: none;
+    }
   `;
 
   document.head.appendChild(style);
@@ -482,11 +543,13 @@ function darkenColor(hex: string, percent: number): string {
   const r = Math.max(0, (num >> 16) - Math.round(255 * percent));
   const g = Math.max(0, ((num >> 8) & 0x00ff) - Math.round(255 * percent));
   const b = Math.max(0, (num & 0x0000ff) - Math.round(255 * percent));
-  return `#${(r << 16 | g << 8 | b).toString(16).padStart(6, '0')}`;
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
 }
 
 /**
- * Get cell from mouse position on board
+ * Get cell from mouse position on board.
+ * Scales CSS client coords into SVG user units so CSS resize / `width: 100%`
+ * does not drift hit-testing away from the drawn grid.
  */
 export function getCellFromMouseEvent(
   e: MouseEvent,
@@ -495,13 +558,21 @@ export function getCellFromMouseEvent(
 ): Cell | null {
   const cfg = { ...DEFAULT_CONFIG, ...config };
   const rect = boardElement.getBoundingClientRect();
-  const x = e.clientX - rect.left - cfg.padding;
-  const y = e.clientY - rect.top - cfg.padding;
-
-  const col = Math.floor(x / cfg.cellSize);
-  const row = Math.floor(y / cfg.cellSize);
-
-  if (row < 0 || col < 0) return null;
-
-  return { row, col };
+  const viewBox = boardElement.viewBox?.baseVal;
+  const viewBoxWidth =
+    viewBox && viewBox.width > 0
+      ? viewBox.width
+      : Number(boardElement.getAttribute('width')) || rect.width || 1;
+  const viewBoxHeight =
+    viewBox && viewBox.height > 0
+      ? viewBox.height
+      : Number(boardElement.getAttribute('height')) || rect.height || 1;
+  const { x, y } = clientToSvgUser(
+    e.clientX,
+    e.clientY,
+    rect,
+    viewBoxWidth,
+    viewBoxHeight
+  );
+  return svgUserToGridCell(x, y, cfg.cellSize, cfg.padding);
 }

@@ -1,58 +1,177 @@
 // Contig 60 Board UI
 // Rendering the game board, dice, and expression selection
 
-import { ContigState, CONFIG, BOARD_NUMBERS, getValidPlacements } from './types';
+import { getDieFaceEmoji } from '../../ui/die-faces';
+import { injectStylesOnce } from '../../ui/inject-styles';
+import {
+  type ContigState,
+  CONFIG,
+  BOARD_NUMBERS,
+  getValidPlacements,
+} from './types';
 import { calculatePoints } from './rules';
+import { replaceWithSafeHtml, safeHtml } from '../../core/dom-security';
+
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  markBoardAsGrid,
+  bindGridNavigation,
+  collectGridCells,
+  applyRovingTabindex,
+} from '../../ui/board-a11y';
+import { getPlayerName } from '../../ui/seat-labels';
+export { getPlayerName };
 
 // Colors
 const COLORS = {
   background: '#f0f0f0',
   cellEmpty: '#ffffff',
   cellBorder: '#999999',
-  player1: '#2196f3',
-  player2: '#f44336',
-  player1Light: '#bbdefb',
-  player2Light: '#ffcdd2',
   validMove: '#4caf50',
   validMoveLight: '#c8e6c9',
   diceBackground: '#fff8e1',
   diceBorder: '#f57c00',
 };
 
+export interface ContigBoardRenderOptions {
+  /** When false, suppress placement highlights and activate handlers (AI seat). */
+  allowInput?: boolean;
+}
+
+interface ContigClickBinding {
+  onCellClick: (value: number) => void;
+}
+
+const contigClickBindings = new WeakMap<HTMLElement, ContigClickBinding>();
+type ContigCellMap = Map<number, HTMLElement>;
+
+function getContigCellMap(container: HTMLElement): ContigCellMap {
+  let map = (container as HTMLElement & { __contigCells?: ContigCellMap })
+    .__contigCells;
+  if (!map) {
+    map = new Map();
+    for (const cell of Array.from(
+      container.querySelectorAll('.contig-cell')
+    ) as HTMLElement[]) {
+      map.set(Number(cell.dataset.value), cell);
+    }
+    (
+      container as HTMLElement & { __contigCells?: ContigCellMap }
+    ).__contigCells = map;
+  }
+  return map;
+}
+
+/**
+ * Sync an existing contig board in place (no wipe / recreate).
+ */
+export function syncContigBoard(
+  container: HTMLElement,
+  state: ContigState,
+  onCellClick: (value: number) => void,
+  options: ContigBoardRenderOptions = {}
+): void {
+  const allowInput = options.allowInput !== false;
+  contigClickBindings.set(container, { onCellClick });
+
+  const validPlacements = state.currentDice
+    ? new Set(getValidPlacements(state, state.currentDice).map((p) => p.result))
+    : new Set<number>();
+
+  const cells = getContigCellMap(container);
+  for (const [value, cellEl] of cells) {
+    const cell = state.cells.get(value);
+    const isValid =
+      allowInput && validPlacements.has(value) && state.phase === 'calculating';
+
+    cellEl.className = 'contig-cell';
+    delete cellEl.dataset.points;
+
+    if (cell?.owner === 'player1') {
+      cellEl.classList.add('contig-cell-p1');
+    } else if (cell?.owner === 'player2') {
+      cellEl.classList.add('contig-cell-p2');
+    } else if (isValid) {
+      cellEl.classList.add('contig-cell-valid');
+      const points = calculatePoints(state, value);
+      if (points > 0) {
+        cellEl.dataset.points = `+${points}`;
+      }
+    }
+
+    const ownerLabel = cell?.owner ? getPlayerName(cell.owner) : undefined;
+    makeGridCell(
+      cellEl,
+      buildCellAriaLabel({
+        coord: String(value),
+        empty: !cell?.owner,
+        ...(ownerLabel !== undefined ? { owner: ownerLabel } : {}),
+        validPlacement: isValid,
+      })
+    );
+    cellEl.style.cursor = isValid ? 'pointer' : '';
+  }
+
+  applyRovingTabindex(collectGridCells(container));
+}
+
 /**
  * Render the game board
  */
 export function renderBoard(
   state: ContigState,
-  onCellClick: (value: number) => void
+  onCellClick: (value: number) => void,
+  options: ContigBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'contig-board';
+  markBoardAsGrid(container);
+  contigClickBindings.set(container, { onCellClick });
 
   // Get valid placements if dice are rolled
   const validPlacements = state.currentDice
     ? new Set(getValidPlacements(state, state.currentDice).map((p) => p.result))
     : new Set<number>();
 
+  const fragment = document.createDocumentFragment();
+  const cellMap: ContigCellMap = new Map();
+
   // Create grid
   for (let row = 0; row < CONFIG.GRID_ROWS; row++) {
     const rowEl = document.createElement('div');
     rowEl.className = 'contig-row';
 
+    // CONFIG grid is dense; narrow after indexed access.
+    const numberRow = BOARD_NUMBERS[row];
+    if (numberRow === undefined) {
+      continue;
+    }
     for (let col = 0; col < CONFIG.GRID_COLS; col++) {
-      const value = BOARD_NUMBERS[row][col];
+      const value = numberRow[col];
+      if (value === undefined) {
+        continue;
+      }
       const cell = state.cells.get(value);
 
       const cellEl = document.createElement('div');
       cellEl.className = 'contig-cell';
       cellEl.dataset.value = value.toString();
+      cellEl.dataset.row = String(row);
+      cellEl.dataset.col = String(col);
+
+      const isValid =
+        allowInput &&
+        validPlacements.has(value) &&
+        state.phase === 'calculating';
 
       // Apply owner color
       if (cell?.owner === 'player1') {
         cellEl.classList.add('contig-cell-p1');
       } else if (cell?.owner === 'player2') {
         cellEl.classList.add('contig-cell-p2');
-      } else if (validPlacements.has(value)) {
+      } else if (isValid) {
         cellEl.classList.add('contig-cell-valid');
 
         // Show potential points on hover
@@ -68,17 +187,70 @@ export function renderBoard(
       valueSpan.textContent = value.toString();
       cellEl.appendChild(valueSpan);
 
-      // Click handler
-      if (validPlacements.has(value) && state.phase === 'calculating') {
+      const ownerLabel = cell?.owner ? getPlayerName(cell.owner) : undefined;
+      makeGridCell(
+        cellEl,
+        buildCellAriaLabel({
+          coord: String(value),
+          empty: !cell?.owner,
+          ...(ownerLabel !== undefined ? { owner: ownerLabel } : {}),
+          validPlacement: isValid,
+        })
+      );
+
+      if (isValid) {
         cellEl.style.cursor = 'pointer';
-        cellEl.addEventListener('click', () => onCellClick(value));
       }
 
+      cellMap.set(value, cellEl);
       rowEl.appendChild(cellEl);
     }
 
-    container.appendChild(rowEl);
+    fragment.appendChild(rowEl);
   }
+
+  container.appendChild(fragment);
+  (container as HTMLElement & { __contigCells?: ContigCellMap }).__contigCells =
+    cellMap;
+
+  // Delegated activate — syncContigBoard never rebinds per-cell listeners.
+  container.addEventListener('click', (e) => {
+    const target = (e.target as HTMLElement).closest(
+      '.contig-cell'
+    ) as HTMLElement | null;
+    if (!target || !container.contains(target)) {
+      return;
+    }
+    if (target.style.cursor !== 'pointer') {
+      return;
+    }
+    const value = Number(target.dataset.value);
+    if (!Number.isFinite(value)) {
+      return;
+    }
+    contigClickBindings.get(container)?.onCellClick(value);
+  });
+  container.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') {
+      return;
+    }
+    const target = e.target as HTMLElement;
+    if (!target.classList.contains('contig-cell')) {
+      return;
+    }
+    if (target.style.cursor !== 'pointer') {
+      return;
+    }
+    e.preventDefault();
+    const value = Number(target.dataset.value);
+    if (!Number.isFinite(value)) {
+      return;
+    }
+    contigClickBindings.get(container)?.onCellClick(value);
+  });
+
+  bindGridNavigation(container);
+  applyRovingTabindex(collectGridCells(container));
 
   return container;
 }
@@ -131,13 +303,16 @@ export function renderExpressionSelector(
   const container = document.createElement('div');
   container.className = 'contig-expressions';
 
-  if (!state.currentDice) return container;
+  if (!state.currentDice) {
+    return container;
+  }
 
   const placements = getValidPlacements(state, state.currentDice);
 
   if (placements.length === 0) {
     const noMoves = document.createElement('div');
     noMoves.className = 'contig-no-moves';
+    // trusted constant markup
     noMoves.innerHTML = `
       <p>No valid moves with these dice!</p>
       <button class="contig-pass-btn">Pass Turn</button>
@@ -149,7 +324,7 @@ export function renderExpressionSelector(
 
   const header = document.createElement('div');
   header.className = 'contig-expr-header';
-  header.textContent = 'Choose a number to place:';
+  header.textContent = 'Or pick an expression (same as tapping a green cell):';
   container.appendChild(header);
 
   const list = document.createElement('div');
@@ -160,12 +335,26 @@ export function renderExpressionSelector(
 
     const option = document.createElement('button');
     option.className = 'contig-expr-option';
-    option.innerHTML = `
+    const pointsEl =
+      points > 0
+        ? (() => {
+            const span = document.createElement('span');
+            span.className = 'expr-points';
+            span.textContent = `+${points} pt${points > 1 ? 's' : ''}`;
+            return span;
+          })()
+        : null;
+    replaceWithSafeHtml(
+      option,
+      safeHtml`
       <span class="expr-result">${result}</span>
       <span class="expr-formula">${formatExpression(expression)}</span>
-      ${points > 0 ? `<span class="expr-points">+${points} pt${points > 1 ? 's' : ''}</span>` : ''}
-    `;
-    option.addEventListener('click', () => onSelect(result, expression));
+      ${pointsEl}
+    `
+    );
+    option.addEventListener('click', () => {
+      onSelect(result, expression);
+    });
     list.appendChild(option);
   }
 
@@ -178,29 +367,23 @@ export function renderExpressionSelector(
  * Format expression for display (replace operators with symbols)
  */
 function formatExpression(expr: string): string {
-  return expr
-    .replace(/\*/g, '×')
-    .replace(/\//g, '÷');
+  return expr.replace(/\*/g, '×').replace(/\//g, '÷');
 }
 
 /**
  * Get dice face emoji
  */
 function getDieFace(value: number): string {
-  const faces = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-  return faces[value] || value.toString();
+  return getDieFaceEmoji(value);
 }
 
 /**
  * Inject CSS styles
  */
 export function injectContigStyles(): void {
-  const existingStyle = document.getElementById('contig-styles');
-  if (existingStyle) return;
-
-  const style = document.createElement('style');
-  style.id = 'contig-styles';
-  style.textContent = `
+  injectStylesOnce(
+    'contig-styles',
+    `
     .contig-board {
       display: flex;
       flex-direction: column;
@@ -235,7 +418,7 @@ export function injectContigStyles(): void {
     }
 
     .contig-cell-p1 {
-      background: ${COLORS.player1};
+      background: var(--color-player1, #2196f3);
     }
 
     .contig-cell-p1 .contig-cell-value {
@@ -243,7 +426,7 @@ export function injectContigStyles(): void {
     }
 
     .contig-cell-p2 {
-      background: ${COLORS.player2};
+      background: var(--color-player2, #f44336);
     }
 
     .contig-cell-p2 .contig-cell-value {
@@ -277,34 +460,7 @@ export function injectContigStyles(): void {
       color: white;
     }
 
-    .contig-dice-area {
-      display: flex;
-      justify-content: center;
-      padding: 1rem;
-    }
-
-    .contig-roll-btn {
-      padding: 1rem 2rem;
-      font-size: 1.25rem;
-      font-weight: bold;
-      background: linear-gradient(135deg, ${COLORS.diceBorder}, #ff9800);
-      color: white;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-      box-shadow: 0 4px 12px rgba(245, 124, 0, 0.3);
-      transition: all 0.2s ease;
-    }
-
-    .contig-roll-btn:hover:not(:disabled) {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 16px rgba(245, 124, 0, 0.4);
-    }
-
-    .contig-roll-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
+    /* Chrome (dice-area / roll / pass / status / scores / winner) → style.css */
 
     .contig-dice-display {
       display: flex;
@@ -348,6 +504,7 @@ export function injectContigStyles(): void {
       flex-direction: column;
       align-items: center;
       padding: 0.75rem;
+      min-height: 44px;
       background: white;
       border: 2px solid #ddd;
       border-radius: 8px;
@@ -391,76 +548,19 @@ export function injectContigStyles(): void {
       color: #e65100;
     }
 
-    .contig-pass-btn {
-      padding: 0.75rem 1.5rem;
-      background: #ff9800;
-      color: white;
-      border: none;
-      border-radius: 6px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-
-    .contig-pass-btn:hover {
-      background: #f57c00;
-    }
-
-    .contig-status {
-      text-align: center;
-      padding: 1rem;
-    }
-
-    .contig-status.player1 {
-      color: ${COLORS.player1};
-    }
-
-    .contig-status.player2 {
-      color: ${COLORS.player2};
-    }
-
-    .contig-scores {
-      display: flex;
-      justify-content: center;
-      gap: 2rem;
-      padding: 0.5rem;
-    }
-
-    .contig-score {
-      padding: 0.5rem 1rem;
-      border-radius: 8px;
-      font-weight: 500;
-    }
-
-    .contig-score-p1 {
-      background: ${COLORS.player1Light};
-      color: ${COLORS.player1};
-    }
-
-    .contig-score-p2 {
-      background: ${COLORS.player2Light};
-      color: ${COLORS.player2};
-    }
-
-    .contig-winner-banner {
-      text-align: center;
-      padding: 1.5rem;
-      font-size: 1.5rem;
-      font-weight: bold;
-      background: linear-gradient(135deg, #ffd700, #ffec8b);
-      border-radius: 8px;
-      margin: 1rem;
-      animation: contig-glow 1s ease-in-out infinite alternate;
-    }
-
-    @keyframes contig-glow {
-      from { box-shadow: 0 0 10px rgba(255,215,0,0.5); }
-      to { box-shadow: 0 0 20px rgba(255,215,0,0.8); }
-    }
-
     @media (max-width: 600px) {
+      .contig-board {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
+      }
+
+      /* Keep ≥44px even on narrow fine-pointer windows (not only coarse). */
       .contig-cell {
-        width: 36px;
-        height: 36px;
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
       }
 
       .contig-cell-value {
@@ -477,13 +577,42 @@ export function injectContigStyles(): void {
         grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
       }
     }
-  `;
-  document.head.appendChild(style);
+
+    /* Coarse pointers (tablets / touch laptops): keep 44px tap targets */
+    @media (pointer: coarse) {
+      .contig-cell {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+      }
+
+      .contig-board {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .contig-cell,
+      .contig-expr-option,
+      .contig-roll-btn,
+      .contig-pass-btn {
+        transition: none !important;
+      }
+    }
+
+    html[data-reduced-motion='true'] .contig-cell,
+    html[data-reduced-motion='true'] .contig-expr-option,
+    html[data-reduced-motion='true'] .contig-roll-btn,
+    html[data-reduced-motion='true'] .contig-pass-btn {
+      transition: none !important;
+    }
+  `
+  );
 }
 
 /**
  * Get player display name
  */
-export function getPlayerName(player: 'player1' | 'player2'): string {
-  return player === 'player1' ? 'Blue' : 'Red';
-}

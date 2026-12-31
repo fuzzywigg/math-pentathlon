@@ -2,9 +2,11 @@
 // Interactive demo for testing expression building, parsing, and evaluation
 
 import { navigate } from '../core/router';
+import { clearElement, setText } from '../core/dom-security';
+
 import {
-  ExpressionCard,
-  TargetChallenge,
+  type ExpressionCard,
+  type TargetChallenge,
   createNumberCard,
   createOperatorCard,
   createParenCard,
@@ -30,6 +32,7 @@ import {
 export function renderExpressionDemo(container: HTMLElement): void {
   injectExpressionStyles();
 
+  // trusted constant markup
   container.innerHTML = `
     <header class="game-header">
       <button id="back-btn" class="back-button" aria-label="Back to home">← Back</button>
@@ -277,7 +280,9 @@ export function renderExpressionDemo(container: HTMLElement): void {
   // Wire up back button
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
-    backBtn.addEventListener('click', () => navigate('/'));
+    backBtn.addEventListener('click', () => {
+      navigate('/');
+    });
   }
 
   // Initialize sections
@@ -295,16 +300,18 @@ function initCalculator(): void {
   const exampleBtns = document.querySelectorAll('.example-btn');
 
   function calculate(): void {
-    if (!input || !resultContainer) return;
+    if (!input || !resultContainer) {
+      return;
+    }
 
     const expr = input.value.trim();
     if (!expr) {
-      resultContainer.innerHTML = '';
+      clearElement(resultContainer);
       return;
     }
 
     const result = evaluate(expr);
-    resultContainer.innerHTML = '';
+    clearElement(resultContainer);
     resultContainer.appendChild(
       renderCalculatorDisplay(expr, result.value, result.error)
     );
@@ -312,7 +319,9 @@ function initCalculator(): void {
 
   calcBtn?.addEventListener('click', calculate);
   input?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') calculate();
+    if (e.key === 'Enter') {
+      calculate();
+    }
   });
 
   exampleBtns.forEach((btn) => {
@@ -331,10 +340,15 @@ function initTargetGame(): void {
   const challengeTarget = document.getElementById('challenge-target');
   const expressionBuilder = document.getElementById('expression-builder');
 
-  if (!challengeGrid) return;
+  if (!challengeGrid) {
+    return;
+  }
 
   // Combine challenges
-  const allChallenges = [...MAKE_TEN_CHALLENGES, ...TWENTY_FOUR_CHALLENGES.slice(0, 4)];
+  const allChallenges = [
+    ...MAKE_TEN_CHALLENGES,
+    ...TWENTY_FOUR_CHALLENGES.slice(0, 4),
+  ];
 
   // Render challenge cards
   for (const challenge of allChallenges) {
@@ -346,12 +360,14 @@ function initTargetGame(): void {
   }
 
   function selectChallenge(challenge: TargetChallenge): void {
-    if (!activeChallenge || !challengeTarget || !expressionBuilder) return;
+    if (!activeChallenge || !challengeTarget || !expressionBuilder) {
+      return;
+    }
 
     activeChallenge.style.display = 'block';
 
     // Show target
-    challengeTarget.innerHTML = '';
+    clearElement(challengeTarget);
     challengeTarget.appendChild(renderTargetDisplay(challenge));
 
     // Create cards from challenge numbers
@@ -368,7 +384,7 @@ function initTargetGame(): void {
     cards.push(createParenCard(false));
 
     // Create interactive builder
-    expressionBuilder.innerHTML = '';
+    clearElement(expressionBuilder);
     createInteractiveBuilder(expressionBuilder, {
       slotCount: challenge.numbers.length * 2 - 1, // Numbers + operators between them
       availableCards: cards,
@@ -394,10 +410,13 @@ function initSolver(): void {
   ];
 
   solveBtn?.addEventListener('click', () => {
-    if (!solutionsList) return;
+    if (!solutionsList) {
+      return;
+    }
 
     const numbers = numInputs.map((input) => parseInt(input.value, 10) || 1);
 
+    // trusted constant markup
     solutionsList.innerHTML = '<div style="color: #666;">Searching...</div>';
 
     // Use setTimeout to allow UI to update
@@ -413,16 +432,17 @@ function initSolver(): void {
       const solutions = solveTargetChallenge(challenge, 20);
 
       if (solutions.length === 0) {
+        // trusted constant markup
         solutionsList.innerHTML =
           '<div style="color: #666;">No solutions found for these numbers.</div>';
         return;
       }
 
-      solutionsList.innerHTML = '';
+      clearElement(solutionsList);
       for (const sol of solutions) {
         const item = document.createElement('div');
         item.className = `solution-item ${sol.isExact ? 'exact' : ''}`;
-        item.innerHTML = `${sol.expression} = ${formatNumber(sol.result)}`;
+        setText(item, `${sol.expression} = ${formatNumber(sol.result)}`);
         solutionsList.appendChild(item);
       }
     }, 10);
@@ -435,11 +455,13 @@ function initEquationChecker(): void {
   const resultEl = document.getElementById('equation-result');
 
   function checkEquation(): void {
-    if (!input || !resultEl) return;
+    if (!input || !resultEl) {
+      return;
+    }
 
     const equation = input.value.trim();
     if (!equation) {
-      resultEl.innerHTML = '';
+      clearElement(resultEl);
       resultEl.className = '';
       return;
     }
@@ -447,25 +469,32 @@ function initEquationChecker(): void {
     const result = evaluateEquation(equation);
 
     if (result.error) {
-      resultEl.innerHTML = `Error: ${result.error}`;
+      setText(resultEl, `Error: ${result.error}`);
       resultEl.className = 'false';
     } else {
       resultEl.className = result.isTrue ? 'true' : 'false';
-      resultEl.innerHTML = result.isTrue
-        ? `✓ True! Both sides equal ${formatNumber(result.leftValue)}`
-        : `✗ False: ${formatNumber(result.leftValue)} ≠ ${formatNumber(result.rightValue)}`;
+      setText(
+        resultEl,
+        result.isTrue
+          ? `✓ True! Both sides equal ${formatNumber(result.leftValue)}`
+          : `✗ False: ${formatNumber(result.leftValue)} ≠ ${formatNumber(result.rightValue)}`
+      );
     }
   }
 
   checkBtn?.addEventListener('click', checkEquation);
   input?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') checkEquation();
+    if (e.key === 'Enter') {
+      checkEquation();
+    }
   });
 }
 
 function initCardBuilder(): void {
   const builderArea = document.getElementById('card-builder-area');
-  if (!builderArea) return;
+  if (!builderArea) {
+    return;
+  }
 
   // Create a deck of cards
   const cards = createExpressionDeck({

@@ -1,76 +1,114 @@
 // Fab-a-Diffy Board UI
 // Rendering fraction bars, answer board, and operation selection
 
-import { FabADiffyState, FractionBar, AnswerBar } from './types';
-import { FractionOperation } from '../../core/fractions/types';
+import type { FabADiffyState, FractionBar, AnswerBar } from './types';
+import type { FractionOperation } from '../../core/fractions/types';
 import { formatFraction, simplify } from '../../core/fractions/arithmetic';
+import { injectStylesOnce } from '../../ui/inject-styles';
 import {
   findMatchingAnswers,
   calculateResult,
   getOperationSymbol,
 } from './rules';
-import { renderHorizontalBar, getFractionColor } from '../../core/fractions/fraction-bar-ui';
+import {
+  renderHorizontalBar,
+  getFractionColor,
+} from '../../core/fractions/fraction-bar-ui';
+import { getPlayerSeatColors, seatIcon } from '../../ui/player-colors';
+import { replaceWithSafeHtml, safeHtml } from '../../core/dom-security';
+
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  markBoardAsGrid,
+  bindGridNavigation,
+  bindCellActivateKeys,
+  collectGridCells,
+  applyRovingTabindex,
+} from '../../ui/board-a11y';
+import { getPlayerName } from '../../ui/seat-labels';
+export { getPlayerName };
 
 // Colors
 const COLORS = {
   background: '#f5f5f5',
-  player1: '#2196f3',
-  player2: '#f44336',
-  player1Light: '#bbdefb',
-  player2Light: '#ffcdd2',
   selected: '#ff9800',
   valid: '#4caf50',
   validLight: '#c8e6c9',
   disabled: '#bdbdbd',
 };
 
+export interface FabBoardRenderOptions {
+  /** When false, suppress selectable/matchable chrome and click handlers (AI seat). */
+  allowInput?: boolean;
+}
+
 /**
  * Render the fraction bar pool
  */
 export function renderFractionBarPool(
   state: FabADiffyState,
-  onBarClick: (barId: string) => void
+  onBarClick: (barId: string) => void,
+  options: FabBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'fab-bar-pool';
 
-  const header = document.createElement('h3');
+  const header = document.createElement('h2');
   header.textContent = 'Fraction Bars';
   header.className = 'fab-section-header';
   container.appendChild(header);
 
   const grid = document.createElement('div');
   grid.className = 'fab-bar-grid';
+  markBoardAsGrid(grid);
 
   // Group bars by denominator
   const barsByDenom = new Map<number, FractionBar[]>();
   for (const bar of state.fractionBars.values()) {
     const denom = bar.fraction.denominator;
-    if (!barsByDenom.has(denom)) {
-      barsByDenom.set(denom, []);
+    let denomBars = barsByDenom.get(denom);
+    if (denomBars === undefined) {
+      denomBars = [];
+      barsByDenom.set(denom, denomBars);
     }
-    barsByDenom.get(denom)!.push(bar);
+    denomBars.push(bar);
   }
 
   // Sort denominators
   const denoms = Array.from(barsByDenom.keys()).sort((a, b) => a - b);
 
+  let rowIndex = 0;
   for (const denom of denoms) {
-    const bars = barsByDenom.get(denom)!;
+    const bars = barsByDenom.get(denom);
+    if (bars === undefined) {
+      continue;
+    }
     // Sort by numerator
     bars.sort((a, b) => a.fraction.numerator - b.fraction.numerator);
 
     const group = document.createElement('div');
     group.className = 'fab-bar-group';
 
-    for (const bar of bars) {
-      const barEl = createFractionBarElement(state, bar, onBarClick);
+    bars.forEach((bar, colIndex) => {
+      const barEl = createFractionBarElement(
+        state,
+        bar,
+        onBarClick,
+        rowIndex,
+        colIndex,
+        allowInput
+      );
       group.appendChild(barEl);
-    }
+    });
 
     grid.appendChild(group);
+    rowIndex++;
   }
 
+  bindGridNavigation(grid);
+  applyRovingTabindex(collectGridCells(grid));
   container.appendChild(grid);
   return container;
 }
@@ -81,24 +119,38 @@ export function renderFractionBarPool(
 function createFractionBarElement(
   state: FabADiffyState,
   bar: FractionBar,
-  onClick: (barId: string) => void
+  onClick: (barId: string) => void,
+  row: number,
+  col: number,
+  allowInput: boolean = true
 ): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'fab-bar-wrapper';
   wrapper.dataset.barId = bar.id;
+  wrapper.dataset.row = String(row);
+  wrapper.dataset.col = String(col);
 
   // Determine state
-  const isSelected = state.selectedBar1 === bar.id || state.selectedBar2 === bar.id;
+  const isSelected =
+    allowInput &&
+    (state.selectedBar1 === bar.id || state.selectedBar2 === bar.id);
   const isUsed = bar.used;
   const isSelectable =
+    allowInput &&
     !isUsed &&
     (state.phase === 'selectingBar1' ||
       (state.phase === 'selectingBar2' && state.selectedBar1 !== bar.id));
 
   // Apply classes
-  if (isSelected) wrapper.classList.add('fab-bar-selected');
-  if (isUsed) wrapper.classList.add('fab-bar-used');
-  if (!isSelectable) wrapper.classList.add('fab-bar-disabled');
+  if (isSelected) {
+    wrapper.classList.add('fab-bar-selected');
+  }
+  if (isUsed) {
+    wrapper.classList.add('fab-bar-used');
+  }
+  if (!isSelectable) {
+    wrapper.classList.add('fab-bar-disabled');
+  }
 
   // Create visual bar
   const svg = renderHorizontalBar(bar.fraction, {
@@ -122,7 +174,26 @@ function createFractionBarElement(
   // Click handler
   if (isSelectable) {
     wrapper.style.cursor = 'pointer';
-    wrapper.addEventListener('click', () => onClick(bar.id));
+    const activate = () => {
+      onClick(bar.id);
+    };
+    wrapper.addEventListener('click', activate);
+    bindCellActivateKeys(wrapper, activate);
+  }
+
+  makeGridCell(
+    wrapper,
+    buildCellAriaLabel({
+      coord: formatFraction(simplify(bar.fraction)),
+      empty: !isUsed && !isSelected,
+      selectable: isSelectable,
+      extras: [isSelected ? 'selected' : '', isUsed ? 'used' : ''].filter(
+        Boolean
+      ),
+    })
+  );
+  if (!isSelectable) {
+    wrapper.setAttribute('aria-disabled', 'true');
   }
 
   return wrapper;
@@ -133,26 +204,38 @@ function createFractionBarElement(
  */
 export function renderAnswerBoard(
   state: FabADiffyState,
-  onAnswerClick: (answerId: string) => void
+  onAnswerClick: (answerId: string) => void,
+  options: FabBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'fab-answer-board';
 
-  const header = document.createElement('h3');
+  const header = document.createElement('h2');
   header.textContent = 'Answer Bars';
   header.className = 'fab-section-header';
   container.appendChild(header);
 
   const grid = document.createElement('div');
   grid.className = 'fab-answer-grid';
+  markBoardAsGrid(grid);
 
-  // Find which answers are currently matchable
+  // Find which answers are currently matchable (suppressed while AI thinks)
   const matchableAnswers = new Set<string>();
-  if (state.selectedBar1 && state.selectedBar2 && state.selectedOperation) {
+  if (
+    allowInput &&
+    state.selectedBar1 &&
+    state.selectedBar2 &&
+    state.selectedOperation
+  ) {
     const bar1 = state.fractionBars.get(state.selectedBar1);
     const bar2 = state.fractionBars.get(state.selectedBar2);
     if (bar1 && bar2) {
-      const result = calculateResult(bar1.fraction, bar2.fraction, state.selectedOperation);
+      const result = calculateResult(
+        bar1.fraction,
+        bar2.fraction,
+        state.selectedOperation
+      );
       if (result) {
         const matches = findMatchingAnswers(state, result);
         matches.forEach((id) => matchableAnswers.add(id));
@@ -160,15 +243,22 @@ export function renderAnswerBoard(
     }
   }
 
+  const ANSWER_COLS = 4;
+  let answerIndex = 0;
   for (const answer of state.answerBars.values()) {
     const answerEl = createAnswerBarElement(
       answer,
       matchableAnswers.has(answer.id),
-      onAnswerClick
+      onAnswerClick,
+      Math.floor(answerIndex / ANSWER_COLS),
+      answerIndex % ANSWER_COLS
     );
     grid.appendChild(answerEl);
+    answerIndex++;
   }
 
+  bindGridNavigation(grid);
+  applyRovingTabindex(collectGridCells(grid));
   container.appendChild(grid);
   return container;
 }
@@ -179,11 +269,15 @@ export function renderAnswerBoard(
 function createAnswerBarElement(
   answer: AnswerBar,
   isMatchable: boolean,
-  onClick: (answerId: string) => void
+  onClick: (answerId: string) => void,
+  row: number,
+  col: number
 ): HTMLElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'fab-answer-wrapper';
   wrapper.dataset.answerId = answer.id;
+  wrapper.dataset.row = String(row);
+  wrapper.dataset.col = String(col);
 
   // Determine state
   const isClaimed = answer.claimedBy !== null;
@@ -196,10 +290,11 @@ function createAnswerBarElement(
   }
 
   // Create visual bar
+  const seats = getPlayerSeatColors();
   const color = isClaimed
     ? answer.claimedBy === 'player1'
-      ? COLORS.player1
-      : COLORS.player2
+      ? seats.player1
+      : seats.player2
     : isMatchable
       ? COLORS.valid
       : getFractionColor(answer.fraction.denominator);
@@ -221,8 +316,26 @@ function createAnswerBarElement(
   // Click handler
   if (isMatchable && !isClaimed) {
     wrapper.style.cursor = 'pointer';
-    wrapper.addEventListener('click', () => onClick(answer.id));
+    const activate = () => {
+      onClick(answer.id);
+    };
+    wrapper.addEventListener('click', activate);
+    bindCellActivateKeys(wrapper, activate);
+  } else if (!isClaimed) {
+    wrapper.setAttribute('aria-disabled', 'true');
   }
+
+  const owner =
+    isClaimed && answer.claimedBy ? getPlayerName(answer.claimedBy) : undefined;
+  makeGridCell(
+    wrapper,
+    buildCellAriaLabel({
+      coord: formatFraction(simplify(answer.fraction)),
+      empty: !isClaimed,
+      ...(owner !== undefined ? { owner } : {}),
+      validPlacement: isMatchable && !isClaimed,
+    })
+  );
 
   return wrapper;
 }
@@ -232,8 +345,10 @@ function createAnswerBarElement(
  */
 export function renderOperationSelector(
   state: FabADiffyState,
-  onSelect: (op: FractionOperation) => void
+  onSelect: (op: FractionOperation) => void,
+  options: FabBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'fab-operation-selector';
 
@@ -243,33 +358,46 @@ export function renderOperationSelector(
 
   const bar1 = state.fractionBars.get(state.selectedBar1);
   const bar2 = state.fractionBars.get(state.selectedBar2);
-  if (!bar1 || !bar2) return container;
+  if (!bar1 || !bar2) {
+    return container;
+  }
 
   // Show selected fractions
   const preview = document.createElement('div');
   preview.className = 'fab-operation-preview';
-  preview.innerHTML = `
+  replaceWithSafeHtml(
+    preview,
+    safeHtml`
     <span class="fab-fraction">${formatFraction(simplify(bar1.fraction))}</span>
     <span class="fab-op-placeholder">?</span>
     <span class="fab-fraction">${formatFraction(simplify(bar2.fraction))}</span>
     <span class="fab-equals">=</span>
     <span class="fab-result">?</span>
-  `;
+  `
+  );
   container.appendChild(preview);
 
   // Get possible results for each operation
-  const operations: FractionOperation[] = ['add', 'subtract', 'multiply', 'divide'];
+  const operations: FractionOperation[] = [
+    'add',
+    'subtract',
+    'multiply',
+    'divide',
+  ];
 
   const buttons = document.createElement('div');
   buttons.className = 'fab-operation-buttons';
 
   for (const op of operations) {
     const result = calculateResult(bar1.fraction, bar2.fraction, op);
-    const hasMatch = result ? findMatchingAnswers(state, result).length > 0 : false;
+    const hasMatch =
+      allowInput && result
+        ? findMatchingAnswers(state, result).length > 0
+        : false;
 
     const btn = document.createElement('button');
     btn.className = 'fab-op-btn';
-    if (state.selectedOperation === op) {
+    if (allowInput && state.selectedOperation === op) {
       btn.classList.add('fab-op-selected');
     }
     if (hasMatch) {
@@ -279,16 +407,24 @@ export function renderOperationSelector(
     const symbol = getOperationSymbol(op);
     const resultStr = result ? formatFraction(simplify(result)) : '—';
 
-    btn.innerHTML = `
+    replaceWithSafeHtml(
+      btn,
+      safeHtml`
       <span class="fab-op-symbol">${symbol}</span>
       <span class="fab-op-result">${resultStr}</span>
-    `;
+    `
+    );
 
-    if (result && result.numerator >= 0) {
-      btn.addEventListener('click', () => onSelect(op));
+    // Only enable ops that claim at least one answer — avoids a confirmingMove
+    // dead-end with no matchable targets (Clear Selection still recovers).
+    if (allowInput && result && result.numerator >= 0 && hasMatch) {
+      btn.addEventListener('click', () => {
+        onSelect(op);
+      });
     } else {
       btn.disabled = true;
       btn.classList.add('fab-op-disabled');
+      btn.setAttribute('aria-disabled', 'true');
     }
 
     buttons.appendChild(btn);
@@ -307,11 +443,17 @@ export function renderScores(state: FabADiffyState): HTMLElement {
 
   const p1 = document.createElement('div');
   p1.className = 'fab-score fab-score-p1';
-  p1.innerHTML = `<span class="fab-score-label">Blue</span><span class="fab-score-value">${state.scores.player1}</span>`;
+  replaceWithSafeHtml(
+    p1,
+    safeHtml`<span class="fab-score-label">${seatIcon('player1')} Blue</span><span class="fab-score-value">${state.scores.player1}</span>`
+  );
 
   const p2 = document.createElement('div');
   p2.className = 'fab-score fab-score-p2';
-  p2.innerHTML = `<span class="fab-score-label">Red</span><span class="fab-score-value">${state.scores.player2}</span>`;
+  replaceWithSafeHtml(
+    p2,
+    safeHtml`<span class="fab-score-label">${seatIcon('player2')} Red</span><span class="fab-score-value">${state.scores.player2}</span>`
+  );
 
   container.appendChild(p1);
   container.appendChild(p2);
@@ -326,7 +468,7 @@ export function renderMoveHistory(state: FabADiffyState): HTMLElement {
   const container = document.createElement('div');
   container.className = 'fab-history';
 
-  const header = document.createElement('h3');
+  const header = document.createElement('h2');
   header.textContent = 'Move History';
   header.className = 'fab-section-header';
   container.appendChild(header);
@@ -339,11 +481,15 @@ export function renderMoveHistory(state: FabADiffyState): HTMLElement {
     const bar2 = state.fractionBars.get(move.bar2Id);
     const answer = state.answerBars.get(move.resultId);
 
-    if (!bar1 || !bar2 || !answer) continue;
+    if (!bar1 || !bar2 || !answer) {
+      continue;
+    }
 
     const moveEl = document.createElement('div');
     moveEl.className = `fab-history-move fab-history-${move.player}`;
-    moveEl.innerHTML = `
+    replaceWithSafeHtml(
+      moveEl,
+      safeHtml`
       <span class="fab-move-num">${move.moveNumber}.</span>
       <span class="fab-move-expr">
         ${formatFraction(simplify(bar1.fraction))}
@@ -352,7 +498,8 @@ export function renderMoveHistory(state: FabADiffyState): HTMLElement {
         =
         ${formatFraction(simplify(answer.fraction))}
       </span>
-    `;
+    `
+    );
     list.appendChild(moveEl);
   }
 
@@ -364,12 +511,9 @@ export function renderMoveHistory(state: FabADiffyState): HTMLElement {
  * Inject CSS styles
  */
 export function injectFabStyles(): void {
-  const existingStyle = document.getElementById('fab-styles');
-  if (existingStyle) return;
-
-  const style = document.createElement('style');
-  style.id = 'fab-styles';
-  style.textContent = `
+  injectStylesOnce(
+    'fab-styles',
+    `
     .fab-game-area {
       display: flex;
       flex-direction: column;
@@ -418,6 +562,11 @@ export function injectFabStyles(): void {
     .fab-bar-wrapper {
       padding: 4px;
       border-radius: 6px;
+      min-height: 44px;
+      min-width: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       transition: all 0.15s ease;
     }
 
@@ -455,11 +604,17 @@ export function injectFabStyles(): void {
     .fab-answer-wrapper {
       padding: 4px;
       border-radius: 6px;
+      min-height: 44px;
+      min-width: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       transition: all 0.15s ease;
     }
 
     .fab-answer-matchable {
       background: ${COLORS.validLight};
+      box-shadow: 0 0 0 3px ${COLORS.valid};
       animation: fab-pulse 1s ease-in-out infinite;
     }
 
@@ -469,11 +624,23 @@ export function injectFabStyles(): void {
     }
 
     .fab-answer-player1 {
-      background: ${COLORS.player1Light};
+      background: #bbdefb;
     }
 
     .fab-answer-player2 {
-      background: ${COLORS.player2Light};
+      background: #ffcdd2;
+    }
+
+    [data-opponent="ai"] .fab-answer-player2 {
+      background: #ddd6fe;
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .fab-answer-player1 {
+      background: #ddd6fe;
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .fab-answer-player2 {
+      background: #ffcdd2;
     }
 
     .fab-operation-selector {
@@ -501,7 +668,7 @@ export function injectFabStyles(): void {
     }
 
     .fab-op-placeholder, .fab-result {
-      color: #999;
+      color: #64748b; /* was #999 (~2.9:1); AA ≥4.5:1 */
     }
 
     .fab-equals {
@@ -519,6 +686,8 @@ export function injectFabStyles(): void {
       flex-direction: column;
       align-items: center;
       padding: 0.75rem 1.25rem;
+      min-height: 44px;
+      min-width: 44px;
       border: 2px solid #ddd;
       border-radius: 8px;
       background: white;
@@ -575,13 +744,25 @@ export function injectFabStyles(): void {
     }
 
     .fab-score-p1 {
-      background: ${COLORS.player1Light};
-      color: ${COLORS.player1};
+      background: #bbdefb;
+      color: var(--color-player1-text, #1d4ed8);
     }
 
     .fab-score-p2 {
-      background: ${COLORS.player2Light};
-      color: ${COLORS.player2};
+      background: #ffcdd2;
+      color: var(--color-player2-text, #b91c1c);
+    }
+
+    [data-opponent="ai"] .fab-score-p2 {
+      background: #ddd6fe;
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .fab-score-p1 {
+      background: #ddd6fe;
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .fab-score-p2 {
+      background: #ffcdd2;
     }
 
     .fab-score-value {
@@ -611,11 +792,23 @@ export function injectFabStyles(): void {
     }
 
     .fab-history-player1 {
-      background: ${COLORS.player1Light};
+      background: #bbdefb;
     }
 
     .fab-history-player2 {
-      background: ${COLORS.player2Light};
+      background: #ffcdd2;
+    }
+
+    [data-opponent="ai"] .fab-history-player2 {
+      background: #ddd6fe;
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .fab-history-player1 {
+      background: #ddd6fe;
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .fab-history-player2 {
+      background: #ffcdd2;
     }
 
     .fab-move-num {
@@ -631,11 +824,11 @@ export function injectFabStyles(): void {
     }
 
     .fab-status.player1 {
-      color: ${COLORS.player1};
+      color: var(--color-player1-text, #1d4ed8);
     }
 
     .fab-status.player2 {
-      color: ${COLORS.player2};
+      color: var(--color-player2-text, #b91c1c);
     }
 
     .fab-winner-banner {
@@ -663,6 +856,7 @@ export function injectFabStyles(): void {
 
     .fab-btn {
       padding: 0.5rem 1rem;
+      min-height: 44px;
       border: none;
       border-radius: 6px;
       font-weight: 500;
@@ -671,7 +865,7 @@ export function injectFabStyles(): void {
     }
 
     .fab-btn-primary {
-      background: ${COLORS.player1};
+      background: var(--color-player1, #2196f3);
       color: white;
     }
 
@@ -693,17 +887,62 @@ export function injectFabStyles(): void {
         grid-template-columns: 1fr;
       }
 
+      /* While claiming, float answers above the long bar pool. */
+      .fab-main-layout.fab-phase-confirmingMove .fab-left-column {
+        order: 2;
+      }
+
+      .fab-main-layout.fab-phase-confirmingMove .fab-right-column {
+        order: 1;
+      }
+
       .fab-operation-preview {
         font-size: 1.2rem;
       }
+
+      .fab-operation-buttons {
+        flex-wrap: wrap;
+      }
     }
-  `;
-  document.head.appendChild(style);
+
+    @media (pointer: coarse) {
+      .fab-bar-wrapper,
+      .fab-answer-wrapper,
+      .fab-op-btn,
+      .fab-btn {
+        min-height: 44px;
+        min-width: 44px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .fab-answer-matchable,
+      .fab-winner-banner {
+        animation: none !important;
+      }
+
+      .fab-bar-wrapper:not(.fab-bar-disabled):hover,
+      .fab-answer-wrapper:hover,
+      .fab-op-btn:hover:not(:disabled),
+      .fab-btn:hover {
+        transform: none;
+      }
+    }
+
+    html[data-reduced-motion='true'] .fab-answer-matchable,
+    html[data-reduced-motion='true'] .fab-winner-banner {
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .fab-bar-wrapper:not(.fab-bar-disabled):hover,
+    html[data-reduced-motion='true'] .fab-answer-wrapper:hover,
+    html[data-reduced-motion='true'] .fab-op-btn:hover:not(:disabled),
+    html[data-reduced-motion='true'] .fab-btn:hover {
+      transform: none;
+    }
+  `
+  );
 }
 
 /**
  * Get player display name
  */
-export function getPlayerName(player: 'player1' | 'player2'): string {
-  return player === 'player1' ? 'Blue' : 'Red';
-}

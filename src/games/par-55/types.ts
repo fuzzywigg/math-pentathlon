@@ -48,7 +48,7 @@ export interface MatchDetail {
 // Game phase
 export type GamePhase =
   | 'selectingBlock' // Player selecting a block from their hand
-  | 'placingBlock'   // Player placing the block on a base
+  | 'placingBlock' // Player placing the block on a base
   | 'gameOver';
 
 // Game state
@@ -79,7 +79,13 @@ export const CONFIG = {
 };
 
 // All possible attribute values
-export const SHAPES: Shape[] = ['circle', 'square', 'triangle', 'rectangle', 'hexagon'];
+export const SHAPES: Shape[] = [
+  'circle',
+  'square',
+  'triangle',
+  'rectangle',
+  'hexagon',
+];
 export const COLORS: BlockColor[] = ['red', 'blue', 'yellow'];
 export const SIZES: Size[] = ['small', 'large'];
 export const THICKNESSES: Thickness[] = ['thin', 'thick'];
@@ -121,7 +127,13 @@ export function shuffleArray<T>(array: T[]): T[] {
   const result = [...array];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
+    const a = result[i];
+    const b = result[j];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    result[i] = b;
+    result[j] = a;
   }
   return result;
 }
@@ -129,20 +141,29 @@ export function shuffleArray<T>(array: T[]): T[] {
 /**
  * Get opponent
  */
-export function getOpponent(player: Player): Player {
-  return player === 'player1' ? 'player2' : 'player1';
-}
+export { getOpponentSeat as getOpponent } from '../../core/seats';
 
 /**
  * Count matching attributes between two blocks
  */
-export function countMatchingAttributes(block1: AttributeBlock, block2: AttributeBlock): string[] {
+export function countMatchingAttributes(
+  block1: AttributeBlock,
+  block2: AttributeBlock
+): string[] {
   const matches: string[] = [];
 
-  if (block1.shape === block2.shape) matches.push('shape');
-  if (block1.color === block2.color) matches.push('color');
-  if (block1.size === block2.size) matches.push('size');
-  if (block1.thickness === block2.thickness) matches.push('thickness');
+  if (block1.shape === block2.shape) {
+    matches.push('shape');
+  }
+  if (block1.color === block2.color) {
+    matches.push('color');
+  }
+  if (block1.size === block2.size) {
+    matches.push('size');
+  }
+  if (block1.thickness === block2.thickness) {
+    matches.push('thickness');
+  }
 
   return matches;
 }

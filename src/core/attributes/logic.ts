@@ -1,7 +1,7 @@
 // Attribute Logic - Matching, filtering, and set validation
 // Core logic for attribute-based game mechanics
 
-import {
+import type {
   AttributeValue,
   AttributePiece,
   AttributeDefinition,
@@ -33,16 +33,24 @@ export function compare(
       return left !== right;
 
     case 'greater_than':
-      return typeof left === 'number' && typeof right === 'number' && left > right;
+      return (
+        typeof left === 'number' && typeof right === 'number' && left > right
+      );
 
     case 'less_than':
-      return typeof left === 'number' && typeof right === 'number' && left < right;
+      return (
+        typeof left === 'number' && typeof right === 'number' && left < right
+      );
 
     case 'greater_equal':
-      return typeof left === 'number' && typeof right === 'number' && left >= right;
+      return (
+        typeof left === 'number' && typeof right === 'number' && left >= right
+      );
 
     case 'less_equal':
-      return typeof left === 'number' && typeof right === 'number' && left <= right;
+      return (
+        typeof left === 'number' && typeof right === 'number' && left <= right
+      );
 
     default:
       return false;
@@ -57,7 +65,9 @@ export function evaluateCondition(
   condition: AttributeCondition
 ): boolean {
   const value = piece.attributes[condition.attribute];
-  if (value === undefined) return false;
+  if (value === undefined) {
+    return false;
+  }
   return compare(value, condition.operator, condition.value);
 }
 
@@ -154,7 +164,9 @@ export function findMatchingAttribute(
   attributeName: string
 ): AttributePiece[] {
   const targetValue = target.attributes[attributeName];
-  if (targetValue === undefined) return [];
+  if (targetValue === undefined) {
+    return [];
+  }
 
   return pieces.filter(
     (piece) =>
@@ -222,7 +234,9 @@ export function checkSetRelationship(
   attribute: string,
   relationship: SetRelationship
 ): boolean {
-  if (pieces.length === 0) return true;
+  if (pieces.length === 0) {
+    return true;
+  }
 
   const values = pieces.map((p) => p.attributes[attribute]);
 
@@ -246,7 +260,10 @@ export function checkSetRelationship(
 /**
  * Check if a set of pieces is valid according to rules
  */
-export function isValidSet(pieces: AttributePiece[], rules: SetRule[]): boolean {
+export function isValidSet(
+  pieces: AttributePiece[],
+  rules: SetRule[]
+): boolean {
   return rules.every((rule) =>
     checkSetRelationship(pieces, rule.attribute, rule.relationship)
   );
@@ -259,7 +276,9 @@ export function isValidSetGameSet(
   pieces: AttributePiece[],
   attributes: AttributeDefinition[]
 ): boolean {
-  if (pieces.length !== 3) return false;
+  if (pieces.length !== 3) {
+    return false;
+  }
 
   for (const attr of attributes) {
     const values = pieces.map((p) => p.attributes[attr.name]);
@@ -284,10 +303,7 @@ export function findAllValidSets(
 ): AttributePiece[][] {
   const validSets: AttributePiece[][] = [];
 
-  function findSets(
-    start: number,
-    current: AttributePiece[]
-  ): void {
+  function findSets(start: number, current: AttributePiece[]): void {
     if (current.length === setSize) {
       if (isValidSet(current, rules)) {
         validSets.push([...current]);
@@ -296,7 +312,7 @@ export function findAllValidSets(
     }
 
     for (let i = start; i < pieces.length; i++) {
-      current.push(pieces[i]);
+      current.push(pieces[i]!);
       findSets(i + 1, current);
       current.pop();
     }
@@ -314,11 +330,19 @@ export function findAllValidSets(
  * Check if a number is prime
  */
 export function isPrime(n: number): boolean {
-  if (n < 2) return false;
-  if (n === 2) return true;
-  if (n % 2 === 0) return false;
+  if (n < 2) {
+    return false;
+  }
+  if (n === 2) {
+    return true;
+  }
+  if (n % 2 === 0) {
+    return false;
+  }
   for (let i = 3; i <= Math.sqrt(n); i += 2) {
-    if (n % i === 0) return false;
+    if (n % i === 0) {
+      return false;
+    }
   }
   return true;
 }
@@ -327,7 +351,9 @@ export function isPrime(n: number): boolean {
  * Check if a number is a perfect square
  */
 export function isPerfectSquare(n: number): boolean {
-  if (n < 0) return false;
+  if (n < 0) {
+    return false;
+  }
   const sqrt = Math.sqrt(n);
   return sqrt === Math.floor(sqrt);
 }
@@ -395,8 +421,8 @@ export function createMathPiece(n: number): AttributePiece {
 export function groupByAttribute(
   pieces: AttributePiece[],
   attribute: string
-): Map<AttributeValue, AttributePiece[]> {
-  const groups = new Map<AttributeValue, AttributePiece[]>();
+): Map<AttributeValue | undefined, AttributePiece[]> {
+  const groups = new Map<AttributeValue | undefined, AttributePiece[]>();
 
   for (const piece of pieces) {
     const value = piece.attributes[attribute];
@@ -415,8 +441,8 @@ export function groupByAttribute(
 export function getUniqueValues(
   pieces: AttributePiece[],
   attribute: string
-): AttributeValue[] {
-  const values = new Set<AttributeValue>();
+): Array<AttributeValue | undefined> {
+  const values = new Set<AttributeValue | undefined>();
   for (const piece of pieces) {
     values.add(piece.attributes[attribute]);
   }

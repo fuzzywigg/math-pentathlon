@@ -41,8 +41,8 @@ export interface RamrodMove {
 
 // Game phase
 export type GamePhase =
-  | 'selectingRod'   // Player selecting a rod
-  | 'placingRod'     // Player placing the rod in a box
+  | 'selectingRod' // Player selecting a rod
+  | 'placingRod' // Player placing the rod in a box
   | 'gameOver';
 
 // Game state
@@ -107,10 +107,13 @@ export const ROD_NAMES: Record<number, string> = {
  * Create a rod
  */
 export function createRod(id: string, length: number): Rod {
+  // ratchet: createRodSet only constructs lengths 1–10 (ROD_COLORS keys).
+  // Preserve tip runtime (undefined color if length is unknown) — no fallback.
+  const color = ROD_COLORS[length] as string;
   return {
     id,
     length,
-    color: ROD_COLORS[length],
+    color,
     owner: null,
     position: null,
   };
@@ -125,20 +128,25 @@ export function createRodSet(): Rod[] {
 
   // Create multiple rods of each length (similar to standard Cuisenaire set)
   const counts: Record<number, number> = {
-    1: 8,  // White - many small
-    2: 6,  // Red
-    3: 5,  // Light Green
-    4: 4,  // Purple
-    5: 4,  // Yellow
-    6: 3,  // Dark Green
-    7: 3,  // Black
-    8: 2,  // Brown
-    9: 2,  // Blue
+    1: 8, // White - many small
+    2: 6, // Red
+    3: 5, // Light Green
+    4: 4, // Purple
+    5: 4, // Yellow
+    6: 3, // Dark Green
+    7: 3, // Black
+    8: 2, // Brown
+    9: 2, // Blue
     10: 2, // Orange
   };
 
   for (let length = 1; length <= 10; length++) {
-    for (let i = 0; i < counts[length]; i++) {
+    // ratchet: counts defines every length 1–10.
+    const count = counts[length];
+    if (count === undefined) {
+      continue;
+    }
+    for (let i = 0; i < count; i++) {
       rods.push(createRod(`r${id++}`, length));
     }
   }
@@ -153,7 +161,14 @@ export function shuffleArray<T>(array: T[]): T[] {
   const result = [...array];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
+    // ratchet: dense copy — indexed elements exist for i,j in range.
+    const a = result[i];
+    const b = result[j];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    result[i] = b;
+    result[j] = a;
   }
   return result;
 }
@@ -161,9 +176,7 @@ export function shuffleArray<T>(array: T[]): T[] {
 /**
  * Get opponent
  */
-export function getOpponent(player: Player): Player {
-  return player === 'player1' ? 'player2' : 'player1';
-}
+export { getOpponentSeat as getOpponent } from '../../core/seats';
 
 /**
  * Create box ID

@@ -1,26 +1,32 @@
 // Prime Gold Board UI
 // Renders the spiral board and dice
 
-import {
-  PrimeGoldState,
-  Player,
-  CONFIG,
-  isPrime,
-} from './types';
+import { type PrimeGoldState, CONFIG, isPrime } from './types';
 import { getValidPlacements } from './rules';
+import { injectStylesOnce } from '../../ui/inject-styles';
+import {
+  buildCellAriaLabel,
+  makeGridCell,
+  markBoardAsGrid,
+  bindGridNavigation,
+  bindCellActivateKeys,
+  collectGridCells,
+  applyRovingTabindex,
+} from '../../ui/board-a11y';
+import { seatIcon } from '../../ui/player-colors';
+import { getPlayerName } from '../../ui/seat-labels';
+export { getPlayerName };
+
+import { replaceWithSafeHtml, safeHtml } from '../../core/dom-security';
 
 // =============================================================================
 // Style Injection
 // =============================================================================
 
-let stylesInjected = false;
-
 export function injectPrimeGoldStyles(): void {
-  if (stylesInjected) return;
-  stylesInjected = true;
-
-  const style = document.createElement('style');
-  style.textContent = `
+  injectStylesOnce(
+    'prime-gold-styles',
+    `
     .pg-game-area {
       display: flex;
       flex-direction: column;
@@ -39,12 +45,24 @@ export function injectPrimeGoldStyles(): void {
 
     .pg-status.player1 {
       background: rgba(25, 118, 210, 0.2);
-      color: #1976d2;
+      color: var(--color-player1-on-dark, #60a5fa);
     }
 
     .pg-status.player2 {
       background: rgba(229, 57, 53, 0.2);
-      color: #e53935;
+      color: #fca5a5;
+    }
+
+    [data-opponent="ai"] .pg-status.player2 {
+      background: rgba(139, 92, 246, 0.2);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .pg-status.player1 {
+      background: rgba(139, 92, 246, 0.2);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .pg-status.player2 {
+      background: rgba(229, 57, 53, 0.2);
     }
 
     .pg-scores {
@@ -60,12 +78,24 @@ export function injectPrimeGoldStyles(): void {
 
     .pg-score.player1 {
       background: rgba(25, 118, 210, 0.15);
-      color: #1976d2;
+      color: var(--color-player1-on-dark, #60a5fa);
     }
 
     .pg-score.player2 {
       background: rgba(229, 57, 53, 0.15);
-      color: #e53935;
+      color: #fca5a5;
+    }
+
+    [data-opponent="ai"] .pg-score.player2 {
+      background: rgba(139, 92, 246, 0.15);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .pg-score.player1 {
+      background: rgba(139, 92, 246, 0.15);
+    }
+
+    [data-opponent="ai"][data-ai-seat="player1"] .pg-score.player2 {
+      background: rgba(229, 57, 53, 0.15);
     }
 
     .pg-main-layout {
@@ -82,6 +112,19 @@ export function injectPrimeGoldStyles(): void {
       border-radius: 12px;
     }
 
+    .pg-board-host {
+      width: min(100%, 560px);
+      max-width: 100%;
+      flex: 1 1 280px;
+    }
+
+    .pg-board-host.board-3d-host,
+    .pg-board-3d-host {
+      background: #15202b;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
     .pg-board {
       display: grid;
       grid-template-columns: repeat(${CONFIG.BOARD_SIZE}, 50px);
@@ -92,6 +135,7 @@ export function injectPrimeGoldStyles(): void {
       width: 50px;
       height: 50px;
       background: #3d3d3d;
+      color: #e2e8f0;
       border-radius: 6px;
       display: flex;
       align-items: center;
@@ -118,13 +162,19 @@ export function injectPrimeGoldStyles(): void {
       transform: scale(1.05);
     }
 
+    .pg-roll-btn,
+    .pg-btn,
+    .pg-expr-item {
+      min-height: 44px;
+    }
+
     .pg-cell.player1 {
-      background: #1976d2 !important;
+      background: var(--color-player1, #1976d2) !important;
       color: white !important;
     }
 
     .pg-cell.player2 {
-      background: #e53935 !important;
+      background: var(--color-player2, #e53935) !important;
       color: white !important;
     }
 
@@ -135,9 +185,14 @@ export function injectPrimeGoldStyles(): void {
 
     .pg-dice-area {
       background: #2d2d2d;
+      color: #e2e8f0;
       padding: 1rem;
       border-radius: 12px;
       text-align: center;
+    }
+
+    .pg-dice-area strong {
+      color: #e2e8f0;
     }
 
     .pg-dice-container {
@@ -172,7 +227,7 @@ export function injectPrimeGoldStyles(): void {
 
     .pg-roll-btn {
       padding: 0.75rem 2rem;
-      background: #4caf50;
+      background: #2e7d32;
       color: white;
       border: none;
       border-radius: 8px;
@@ -182,7 +237,7 @@ export function injectPrimeGoldStyles(): void {
     }
 
     .pg-roll-btn:hover {
-      background: #388e3c;
+      background: #1b5e20;
     }
 
     .pg-roll-btn:disabled {
@@ -202,13 +257,19 @@ export function injectPrimeGoldStyles(): void {
     .pg-expressions h3 {
       margin: 0 0 0.5rem 0;
       font-size: 1rem;
-      color: #aaa;
+      color: #e2e8f0;
+    }
+
+    .pg-expressions,
+    .pg-expressions strong {
+      color: #e2e8f0;
     }
 
     .pg-expr-item {
       padding: 6px 10px;
       margin: 4px 0;
       background: #3d3d3d;
+      color: #e2e8f0;
       border-radius: 4px;
       cursor: pointer;
       font-size: 0.85rem;
@@ -216,7 +277,7 @@ export function injectPrimeGoldStyles(): void {
     }
 
     .pg-expr-item:hover {
-      background: #4caf50;
+      background: #15803d; /* AA white-on-fill (was #4caf50) */
     }
 
     .pg-expr-item.prime {
@@ -255,12 +316,12 @@ export function injectPrimeGoldStyles(): void {
     }
 
     .pg-btn-primary {
-      background: #4caf50;
+      background: #15803d; /* AA white-on-fill (was #4caf50) */
       color: white;
     }
 
     .pg-btn-primary:hover {
-      background: #388e3c;
+      background: #166534;
     }
 
     .pg-btn-secondary {
@@ -296,11 +357,11 @@ export function injectPrimeGoldStyles(): void {
     }
 
     .pg-legend-swatch.p1 {
-      background: #1976d2;
+      background: var(--color-player1, #1976d2);
     }
 
     .pg-legend-swatch.p2 {
-      background: #e53935;
+      background: var(--color-player2, #e53935);
     }
 
     .pg-move-history {
@@ -328,19 +389,84 @@ export function injectPrimeGoldStyles(): void {
       border-bottom: none;
     }
 
-    .pg-move-item.player1 { color: #64b5f6; }
-    .pg-move-item.player2 { color: #ef9a9a; }
-  `;
-  document.head.appendChild(style);
+    .pg-move-item.player1 { color: var(--color-player1-text, #1d4ed8); }
+    .pg-move-item.player2 { color: var(--color-player2-text, #b91c1c); }
+
+    /* Coarse pointers (tablets / touch laptops): keep 44px tap targets */
+    @media (pointer: coarse) {
+      .pg-cell {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+      }
+
+      .pg-board {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
+      }
+
+      .pg-roll-btn,
+      .pg-btn,
+      .pg-expr-item {
+        min-height: 44px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pg-cell,
+      .pg-roll-btn,
+      .pg-expr-item,
+      .pg-btn,
+      .pg-winner-banner {
+        transition: none;
+        animation: none !important;
+      }
+
+      .pg-cell.valid:hover,
+      .pg-roll-btn:hover,
+      .pg-expr-item:hover,
+      .pg-btn-primary:hover,
+      .pg-btn-secondary:hover {
+        transform: none;
+      }
+
+      .pg-die.rolling {
+        animation: none;
+      }
+    }
+
+    html[data-reduced-motion='true'] .pg-cell,
+    html[data-reduced-motion='true'] .pg-roll-btn,
+    html[data-reduced-motion='true'] .pg-expr-item,
+    html[data-reduced-motion='true'] .pg-btn,
+    html[data-reduced-motion='true'] .pg-winner-banner {
+      transition: none;
+      animation: none !important;
+    }
+    html[data-reduced-motion='true'] .pg-cell.valid:hover,
+    html[data-reduced-motion='true'] .pg-roll-btn:hover,
+    html[data-reduced-motion='true'] .pg-expr-item:hover,
+    html[data-reduced-motion='true'] .pg-btn-primary:hover,
+    html[data-reduced-motion='true'] .pg-btn-secondary:hover {
+      transform: none;
+    }
+    html[data-reduced-motion='true'] .pg-die.rolling {
+      animation: none;
+    }
+  `
+  );
+}
+
+export interface PrimeGoldBoardRenderOptions {
+  /** When false, suppress placement highlights and activate handlers (AI seat). */
+  allowInput?: boolean;
 }
 
 // =============================================================================
 // Player Names
 // =============================================================================
-
-export function getPlayerName(player: Player): string {
-  return player === 'player1' ? 'Blue' : 'Red';
-}
 
 // =============================================================================
 // Board Rendering
@@ -351,15 +477,18 @@ export function getPlayerName(player: Player): string {
  */
 export function renderBoard(
   state: PrimeGoldState,
-  onCellClick: (value: number, expr: string) => void
+  onCellClick: (value: number, expr: string) => void,
+  options: PrimeGoldBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'pg-board-container';
 
   const board = document.createElement('div');
   board.className = 'pg-board';
+  markBoardAsGrid(board);
 
-  const validPlacements = getValidPlacements(state);
+  const validPlacements = allowInput ? getValidPlacements(state) : [];
   const validMap = new Map(validPlacements.map((p) => [p.value, p.expr]));
 
   // Create cells in grid order
@@ -369,30 +498,61 @@ export function renderBoard(
 
       const cellEl = document.createElement('div');
       cellEl.className = 'pg-cell';
+      cellEl.dataset.row = String(row);
+      cellEl.dataset.col = String(col);
 
       if (cell) {
         cellEl.textContent = cell.value.toString();
+        cellEl.dataset.value = String(cell.value);
 
-        if (cell.isPrime && !cell.owner) cellEl.classList.add('prime');
-        if (cell.owner) cellEl.classList.add(cell.owner);
-        if (cell.isPrime && cell.owner) cellEl.classList.add('prime');
+        if (cell.isPrime && !cell.owner) {
+          cellEl.classList.add('prime');
+        }
+        if (cell.owner) {
+          cellEl.classList.add(cell.owner);
+        }
+        if (cell.isPrime && cell.owner) {
+          cellEl.classList.add('prime');
+        }
 
         const expr = validMap.get(cell.value);
-        if (expr) {
+        const isValid = allowInput && Boolean(expr);
+
+        if (isValid && expr) {
           cellEl.classList.add('valid');
-          cellEl.addEventListener('click', () => onCellClick(cell.value, expr));
+          const activate = () => {
+            onCellClick(cell.value, expr);
+          };
+          cellEl.addEventListener('click', activate);
+          bindCellActivateKeys(cellEl, activate);
         }
+
+        const ownerLabel = cell.owner ? getPlayerName(cell.owner) : undefined;
+        makeGridCell(
+          cellEl,
+          buildCellAriaLabel({
+            coord: String(cell.value),
+            empty: !cell.owner,
+            ...(ownerLabel !== undefined ? { owner: ownerLabel } : {}),
+            validPlacement: isValid,
+            ...(cell.isPrime ? { extras: ['prime'] } : {}),
+          })
+        );
       }
 
       board.appendChild(cellEl);
     }
   }
 
+  bindGridNavigation(board);
+  applyRovingTabindex(collectGridCells(board));
+
   container.appendChild(board);
 
   // Legend
   const legend = document.createElement('div');
   legend.className = 'pg-legend';
+  // trusted constant markup
   legend.innerHTML = `
     <div class="pg-legend-item">
       <div class="pg-legend-swatch prime"></div>
@@ -421,13 +581,18 @@ export function renderBoard(
  */
 export function renderDice(
   state: PrimeGoldState,
-  onRoll: () => void
+  onRoll: () => void,
+  options: PrimeGoldBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'pg-dice-area';
 
   const title = document.createElement('div');
-  title.innerHTML = `<strong>${getPlayerName(state.currentPlayer)}'s Turn</strong>`;
+  replaceWithSafeHtml(
+    title,
+    safeHtml`<strong>${getPlayerName(state.currentPlayer)}'s Turn</strong>`
+  );
   container.appendChild(title);
 
   const diceContainer = document.createElement('div');
@@ -460,7 +625,7 @@ export function renderDice(
 
   container.appendChild(diceContainer);
 
-  if (state.phase === 'rolling') {
+  if (state.phase === 'rolling' && allowInput) {
     const rollBtn = document.createElement('button');
     rollBtn.className = 'pg-roll-btn';
     rollBtn.textContent = 'Roll Dice';
@@ -480,14 +645,25 @@ export function renderDice(
  */
 export function renderExpressions(
   state: PrimeGoldState,
-  onSelect: (value: number, expr: string) => void
+  onSelect: (value: number, expr: string) => void,
+  options: PrimeGoldBoardRenderOptions = {}
 ): HTMLElement {
+  const allowInput = options.allowInput !== false;
   const container = document.createElement('div');
   container.className = 'pg-expressions';
 
   const title = document.createElement('h3');
   title.textContent = 'Valid Moves';
   container.appendChild(title);
+
+  if (!allowInput) {
+    const wait = document.createElement('div');
+    wait.className = 'pg-computer-thinking';
+    wait.style.color = '#888';
+    wait.textContent = 'Computer is thinking…';
+    container.appendChild(wait);
+    return container;
+  }
 
   const placements = getValidPlacements(state);
 
@@ -500,9 +676,21 @@ export function renderExpressions(
     for (const { value, expr } of placements) {
       const item = document.createElement('div');
       item.className = 'pg-expr-item';
-      if (isPrime(value)) item.classList.add('prime');
-      item.innerHTML = `<strong>${value}</strong> = ${expr}`;
-      item.addEventListener('click', () => onSelect(value, expr));
+      if (isPrime(value)) {
+        item.classList.add('prime');
+      }
+      replaceWithSafeHtml(item, safeHtml`<strong>${value}</strong> = ${expr}`);
+      item.setAttribute('role', 'button');
+      item.tabIndex = 0;
+      item.setAttribute(
+        'aria-label',
+        `${value} equals ${expr}${isPrime(value) ? ', prime' : ''}, valid placement`
+      );
+      const activate = () => {
+        onSelect(value, expr);
+      };
+      item.addEventListener('click', activate);
+      bindCellActivateKeys(item, activate);
       container.appendChild(item);
     }
   }
@@ -523,11 +711,11 @@ export function renderScores(state: PrimeGoldState): HTMLElement {
 
   const p1Score = document.createElement('div');
   p1Score.className = 'pg-score player1';
-  p1Score.innerHTML = `Blue: ${state.playerChips.player1} chips | ${state.primeVeins.player1} veins`;
+  p1Score.textContent = `${seatIcon('player1')} Blue: ${state.playerChips.player1} chips | ${state.primeVeins.player1} veins`;
 
   const p2Score = document.createElement('div');
   p2Score.className = 'pg-score player2';
-  p2Score.innerHTML = `Red: ${state.playerChips.player2} chips | ${state.primeVeins.player2} veins`;
+  p2Score.textContent = `${seatIcon('player2')} Red: ${state.playerChips.player2} chips | ${state.primeVeins.player2} veins`;
 
   container.appendChild(p1Score);
   container.appendChild(p2Score);
@@ -550,11 +738,22 @@ export function renderMoveHistory(state: PrimeGoldState): HTMLElement {
   title.textContent = 'Move History';
   container.appendChild(title);
 
-  for (let i = state.moveHistory.length - 1; i >= Math.max(0, state.moveHistory.length - 10); i--) {
+  for (
+    let i = state.moveHistory.length - 1;
+    i >= Math.max(0, state.moveHistory.length - 10);
+    i--
+  ) {
+    // i is in [max(0,len-10), len); narrow after indexed access.
     const move = state.moveHistory[i];
+    if (move === undefined) {
+      continue;
+    }
     const moveEl = document.createElement('div');
     moveEl.className = `pg-move-item ${move.player}`;
-    moveEl.innerHTML = `${getPlayerName(move.player)}: ${move.expression} = <strong>${move.result}</strong>`;
+    replaceWithSafeHtml(
+      moveEl,
+      safeHtml`${getPlayerName(move.player)}: ${move.expression} = <strong>${move.result}</strong>`
+    );
     container.appendChild(moveEl);
   }
 

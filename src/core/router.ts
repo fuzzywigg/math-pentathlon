@@ -36,12 +36,19 @@ export function navigate(path: string): void {
 
 // Get current path from hash
 export function getCurrentPath(): string {
-  const hash = window.location.hash.slice(1); // Remove '#'
-  return hash || '/';
+  const raw = window.location.hash.slice(1); // Remove '#'
+  const hash = raw || '/';
+  // Allow feature-flag query strings in the hash (`#/game/foo?board3d=1`)
+  // without breaking route pattern matching.
+  const q = hash.indexOf('?');
+  return q >= 0 ? hash.slice(0, q) : hash;
 }
 
 // Get path parameters (simple extraction)
-export function getPathParams(pattern: string, path: string): Record<string, string> {
+export function getPathParams(
+  pattern: string,
+  path: string
+): Record<string, string> {
   const paramNames: string[] = [];
   const regexPattern = pattern.replace(/:([^/]+)/g, (_, name) => {
     paramNames.push(name);
@@ -51,11 +58,16 @@ export function getPathParams(pattern: string, path: string): Record<string, str
   const regex = new RegExp(`^${regexPattern.replace(/\//g, '\\/')}$`);
   const match = path.match(regex);
 
-  if (!match) return {};
+  if (!match) {
+    return {};
+  }
 
   const params: Record<string, string> = {};
   paramNames.forEach((name, index) => {
-    params[name] = match[index + 1];
+    const value = match[index + 1];
+    if (value !== undefined) {
+      params[name] = value;
+    }
   });
 
   return params;
