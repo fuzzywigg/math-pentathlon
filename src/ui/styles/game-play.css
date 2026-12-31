@@ -425,6 +425,41 @@
   min-height: 2lh;
 }
 
+/* Keep the phone tray to two compact rows so the persistent tray does not
+   push the board below the first viewport. Fixed rows keep the board stable. */
+@media (max-width: 700px) {
+  #status .pent-piece-selector {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 58px;
+    gap: 4px;
+    width: 100%;
+    padding: 4px;
+    min-height: 128px;
+    align-content: start;
+    box-sizing: border-box;
+  }
+
+  #status .pent-piece-option {
+    min-width: 0;
+    min-height: 44px;
+    justify-content: center;
+    padding: 1px;
+    box-sizing: border-box;
+  }
+
+  #status .pent-piece-option svg {
+    width: 100%;
+    height: 34px;
+  }
+
+  #status .pent-piece-label {
+    font-size: 11px;
+    line-height: 13px;
+    margin-top: 1px;
+  }
+}
+
 .kwa-history {
   min-width: 7.5rem;
   box-sizing: border-box;
