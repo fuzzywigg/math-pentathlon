@@ -143,9 +143,12 @@ function updateUI(): void {
       inputOpts
     );
   }
-  if (phaseChrome) {
-    boardContainer.insertBefore(phaseChrome, boardsContainer);
+  if (!phaseChrome) {
+    phaseChrome = document.createElement('div');
+    phaseChrome.className = 'juggle-phase-slot';
+    phaseChrome.setAttribute('aria-hidden', 'true');
   }
+  boardContainer.insertBefore(phaseChrome, boardsContainer);
 
   if (!boardsContainer) {
     boardsContainer = document.createElement('div');

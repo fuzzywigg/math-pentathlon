@@ -156,28 +156,28 @@ describe('q-mp-426 ui-cov-r32 pent-em-in controller residuals', () => {
 
     // F can rotate + flip → both control buttons.
     __setStateForTests(placePhaseState('F'));
-    expect(status.querySelector('.pent-controls')).toBeTruthy();
-    expect(status.querySelector('.pent-btn-rotate')).toBeTruthy();
-    expect(status.querySelector('.pent-btn-flip')).toBeTruthy();
-    expect(status.querySelector('.pent-btn-cancel')).toBeTruthy();
+    expect(document.querySelector('.pent-controls')).toBeTruthy();
+    expect(document.querySelector('.pent-btn-rotate')).toBeTruthy();
+    expect(document.querySelector('.pent-btn-flip')).toBeTruthy();
+    expect(document.querySelector('.pent-btn-cancel')).toBeTruthy();
 
     const rotBefore = getCurrentState().selectedRotation;
-    (status.querySelector('.pent-btn-rotate') as HTMLButtonElement).click();
+    (document.querySelector('.pent-btn-rotate') as HTMLButtonElement).click();
     expect(getCurrentState().selectedRotation).not.toBe(rotBefore);
 
     const flipBefore = getCurrentState().selectedFlipped;
-    (status.querySelector('.pent-btn-flip') as HTMLButtonElement).click();
+    (document.querySelector('.pent-btn-flip') as HTMLButtonElement).click();
     expect(getCurrentState().selectedFlipped).not.toBe(flipBefore);
 
-    (status.querySelector('.pent-btn-cancel') as HTMLButtonElement).click();
+    (document.querySelector('.pent-btn-cancel') as HTMLButtonElement).click();
     expect(getCurrentState().phase).toBe('selectPiece');
     expect(getCurrentState().selectedPiece).toBeNull();
 
     // X cannot rotate/flip → cancel only.
     __setStateForTests(placePhaseState('X'));
-    expect(status.querySelector('.pent-btn-rotate')).toBeNull();
-    expect(status.querySelector('.pent-btn-flip')).toBeNull();
-    expect(status.querySelector('.pent-btn-cancel')).toBeTruthy();
+    expect(document.querySelector('.pent-btn-rotate')).toBeNull();
+    expect(document.querySelector('.pent-btn-flip')).toBeNull();
+    expect(document.querySelector('.pent-btn-cancel')).toBeTruthy();
 
     // Hover preview → renderBoardOnly path (same cell + leave + move).
     __setStateForTests(placePhaseState('X'));
@@ -237,11 +237,13 @@ describe('q-mp-426 ui-cov-r32 pent-em-in controller residuals', () => {
 
     // Capture rotate/flip/cancel while human placePiece, then flip AI seat.
     __setStateForTests(placePhaseState('F'));
-    const rotateBtn = status.querySelector(
+    const rotateBtn = document.querySelector(
       '.pent-btn-rotate'
     ) as HTMLButtonElement;
-    const flipBtn = status.querySelector('.pent-btn-flip') as HTMLButtonElement;
-    const cancelBtn = status.querySelector(
+    const flipBtn = document.querySelector(
+      '.pent-btn-flip'
+    ) as HTMLButtonElement;
+    const cancelBtn = document.querySelector(
       '.pent-btn-cancel'
     ) as HTMLButtonElement;
     const placeCell = board.querySelector(

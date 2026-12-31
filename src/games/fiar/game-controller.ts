@@ -255,7 +255,7 @@ function renderStatus(): void {
 
   clearElement(statusContainer);
 
-  if (showStarterBanner && moveCount === 0) {
+  if (showStarterBanner) {
     const banner = document.createElement('div');
     banner.className = 'fiar-starter-banner';
     banner.dataset.starter = starter;
@@ -265,6 +265,11 @@ function renderStatus(): void {
         : ' (you)'
       : '';
     banner.textContent = `${getPlayerName(starter)} starts${modeNote}.`;
+    // Keep the slot after the opening move so the board does not jump up.
+    if (moveCount !== 0) {
+      banner.style.visibility = 'hidden';
+      banner.setAttribute('aria-hidden', 'true');
+    }
     statusContainer.appendChild(banner);
   }
 
@@ -338,7 +343,6 @@ function handleNodeClick(nodeId: string): void {
     if (canPlaceChip(gameState, nodeId)) {
       gameState = placeChip(gameState, nodeId);
       moveCount++;
-      showStarterBanner = false;
       render();
       notifyGameEndIfNeeded();
       scheduleAiIfNeeded();
@@ -352,7 +356,6 @@ function handleNodeClick(nodeId: string): void {
       if (validMoves.includes(nodeId)) {
         gameState = moveChip(gameState, selectedNode, nodeId);
         moveCount++;
-        showStarterBanner = false;
         render();
         notifyGameEndIfNeeded();
         scheduleAiIfNeeded();

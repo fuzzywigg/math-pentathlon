@@ -11,11 +11,13 @@ describe('Wave 67 kwatro — controller history absent opening', () => {
     document.getElementById('kwa-styles')?.remove();
   });
 
-  it('opening mount has no kwa-history panel', () => {
+  it('opening mount reserves an empty kwa-history panel', () => {
     const root = document.createElement('div');
     document.body.appendChild(root);
     newGameVsHuman(root);
-    expect(root.querySelector('.kwa-history')).toBeNull();
+    const history = root.querySelector('.kwa-history');
+    expect(history).toBeTruthy();
+    expect(history?.querySelectorAll('.kwa-history-move')).toHaveLength(0);
     expect(root.querySelector('.kwa-main-layout')).toBeTruthy();
   });
 });
