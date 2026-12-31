@@ -394,6 +394,7 @@ export function startTutorial(): void {
   aiPlayer = null;
   syncModeChrome();
   gameState = createInitialGameState();
+  isAIThinking = false;
   render();
   // Subscribe to tutorial events
   const unsubscribe = tutorialManager.on((event) => {
