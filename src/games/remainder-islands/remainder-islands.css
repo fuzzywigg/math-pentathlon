@@ -162,6 +162,50 @@
   border-radius: 8px;
 }
 
+.remainder-turn-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 0.95rem;
+  color: #334155;
+}
+
+@media (max-width: 700px), (max-height: 820px) {
+  .remainder-game-container {
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .remainder-scores {
+    gap: 8px;
+  }
+
+  .remainder-player-score {
+    padding: 6px 8px;
+  }
+
+  .remainder-score-value {
+    font-size: 22px;
+  }
+
+  .remainder-turns-value {
+    font-size: 18px;
+  }
+
+  .remainder-dice {
+    padding: 8px;
+  }
+
+  .dice-icon,
+  .die {
+    font-size: 32px;
+  }
+
+  .remainder-btn-roll {
+    padding: 10px 20px;
+    min-height: 44px;
+  }
+}
+
 .remainder-status.player1 {
   background: #e3f2fd;
   color: var(--color-player1-text, #1d4ed8);

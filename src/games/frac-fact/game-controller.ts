@@ -98,6 +98,12 @@ function render(): void {
       status.textContent = `${seatIcon(gameState.currentPlayer)} ${getPlayerName(gameState.currentPlayer)}'s turn`;
     }
     wrapper.appendChild(status);
+    if (!computerTurn && gameState.phase === 'playing') {
+      const hint = document.createElement('p');
+      hint.className = 'frac-turn-hint';
+      hint.textContent = 'Choose the fraction that answers the problem.';
+      wrapper.appendChild(hint);
+    }
   }
 
   // Main game area based on phase

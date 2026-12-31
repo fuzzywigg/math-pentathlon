@@ -165,6 +165,23 @@ function fillActiveChrome(
   }
   markStatusLive(status);
 
+  let hint = wrapper.querySelector(
+    '.remainder-turn-hint'
+  ) as HTMLElement | null;
+  if (!skipNotice && !computerTurn) {
+    if (!hint) {
+      hint = document.createElement('p');
+      hint.className = 'remainder-turn-hint';
+      status.after(hint);
+    }
+    hint.textContent =
+      gameState.phase === 'selectIsland'
+        ? 'Choose an island. Your score is the remainder.'
+        : 'Roll both dice, then choose an island.';
+  } else {
+    hint?.remove();
+  }
+
   const nextDice = renderDice(gameState.currentRoll);
   const existingDice = wrapper.querySelector('.remainder-dice');
   if (existingDice) {

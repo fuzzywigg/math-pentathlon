@@ -652,6 +652,13 @@ export function injectFracFactStyles(): void {
       border-radius: 8px;
     }
 
+    .frac-turn-hint {
+      margin: 0;
+      text-align: center;
+      font-size: 0.95rem;
+      color: #334155;
+    }
+
     .frac-status.player1 {
       background: #e3f2fd;
       color: var(--color-player1-text, #1d4ed8);
