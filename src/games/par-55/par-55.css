@@ -297,6 +297,62 @@ html[data-reduced-motion='true'] .par55-winner-banner {
   }
 }
 
+/* Phone fold: keep the board in the first viewport. Hands stay below the
+   board so a wrapping hand cannot shove the play surface. Status and score
+   slots keep a fixed height so turn copy cannot move the board. */
+@media (max-width: 700px), (max-height: 820px) {
+  .par55-game-area {
+    gap: 0.4rem;
+    padding: 0.4rem;
+  }
+
+  .par55-status {
+    padding: 0.35rem 0.5rem;
+    font-size: 1rem;
+    line-height: 1.25;
+    min-height: calc(2lh + 0.7rem);
+    box-sizing: border-box;
+  }
+
+  .par55-scores {
+    flex-wrap: nowrap;
+    gap: 0.75rem;
+    padding: 0.4rem 0.7rem;
+    min-height: 2.75rem;
+  }
+
+  .par55-score {
+    font-size: 0.95rem;
+  }
+
+  .par55-score .value {
+    font-size: 1.15rem;
+  }
+
+  .par55-main-layout {
+    gap: 0.45rem;
+  }
+
+  .par55-board {
+    order: -1;
+    padding: 0.4rem;
+  }
+
+  .par55-hand {
+    padding: 0.4rem;
+    min-height: 5.75rem;
+  }
+
+  .par55-hand-label {
+    margin-bottom: 0.2rem;
+  }
+
+  .par55-hand-block svg {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 /* Coarse pointers (tablets / touch laptops): keep 44px tap floors */
 @media (pointer: coarse), (hover: none) {
   .par55-hand-block {
