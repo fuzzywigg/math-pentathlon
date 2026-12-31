@@ -21,6 +21,7 @@ describe('board turn layout stability CSS', () => {
     expect(css).toMatch(
       /\.pent-status[\s\S]*min-height:\s*calc\(2lh \+ 16px\)/
     );
+    expect(css).toMatch(/\.stars-status/);
     expect(css).toMatch(/\.pent-place-instructions[\s\S]*min-height:\s*2lh/);
   });
 });

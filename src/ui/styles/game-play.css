@@ -414,7 +414,8 @@
 
 /* Two wrapped lines is enough for long seat names; 3lh shoved the 3D
    canvas below the phone fold. 16px covers the status padding. */
-.pent-status {
+.pent-status,
+.stars-status {
   min-height: calc(2lh + 16px);
 }
 

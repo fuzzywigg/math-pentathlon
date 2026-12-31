@@ -1,0 +1,47 @@
+{
+  "updated": "2026-12-30",
+  "items": [
+    {
+      "id": "layout-audit-20",
+      "pillar": "C",
+      "status": "DONE",
+      "title": "Layout and visual audit of every game at phone, tablet, desktop"
+    },
+    {
+      "id": "stars-bars-fold",
+      "pillar": "C",
+      "status": "DONE",
+      "title": "Keep the Stars and Bars board on screen at phone and short desktop sizes"
+    },
+    {
+      "id": "par-55-phone-fold",
+      "pillar": "C",
+      "status": "READY",
+      "title": "Raise the Par 55 board on phone so more than 65px is visible at start"
+    },
+    {
+      "id": "status-slot-tighten",
+      "pillar": "C",
+      "status": "READY",
+      "title": "Tighten oversized turn-chip reservations on Fab-a-Diffy, Par 55, FIAR, and Sum Dominoes without reintroducing wrap shift"
+    },
+    {
+      "id": "pillar-a-calibration",
+      "pillar": "A",
+      "status": "READY",
+      "title": "Finish 80-game headless AI vs random and AI vs AI calibration; report skill gap and first-player bias; do not retune heuristics without a human"
+    },
+    {
+      "id": "pillar-d-fuzz",
+      "pillar": "D",
+      "status": "READY",
+      "title": "Extend existing state round-trip fuzz shards with extra seeds for games that lack a dedicated shard"
+    },
+    {
+      "id": "pillar-b-copy-audit",
+      "pillar": "B",
+      "status": "READY",
+      "title": "UI-only rules audit: flag ambiguous turn prompts and missing valid-move cues"
+    }
+  ]
+}
