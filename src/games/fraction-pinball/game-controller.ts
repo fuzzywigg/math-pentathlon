@@ -150,6 +150,13 @@ function handleContinue(): void {
     return;
   }
 
+  // A manual Continue must cancel the computer's pending auto-continue,
+  // otherwise that timer can dismiss the next round's result early.
+  if (aiContinueTimer !== null) {
+    clearTimeout(aiContinueTimer);
+    aiContinueTimer = null;
+  }
+
   gameState = nextChallenge(gameState);
   render();
 }
